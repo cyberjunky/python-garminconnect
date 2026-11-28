@@ -23,6 +23,10 @@ page.
 
 - **A network or server error while loading the profile no longer looks like a rejected token**: `login()` reported any failure to fetch the social profile or user settings as `GarminConnectAuthenticationError`, including SSL errors, timeouts, DNS failures and Garmin 5xx responses. Callers could not tell "retry later" from "log in again", and with saved tokens plus a username and password, the stale-token fallback threw away working tokens and ran a full credential login (with possible MFA prompts and rate limits). Only a 401/403 or invalid profile data is now an authentication error; a 429 raises `GarminConnectTooManyRequestsError` and other failures raise `GarminConnectConnectionError`. (#486)
 
+### Development
+
+- **Releases are published to PyPI by GitHub Actions with trusted publishing**: publishing a GitHub release tagged `vX.Y.Z` checks the tag against the package version, runs the tests, builds the package and uploads it, without a stored PyPI token. The manual `pdm run publish` script is removed.
+
 ## [0.3.20] - 2026-10-23
 
 ### Added
