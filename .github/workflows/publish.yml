@@ -1,6 +1,6 @@
 name: Publish to PyPI
 
-# Publishing a GitHub release (tag vX.Y.Z) builds the package and uploads it
+# Publishing a GitHub release (tag X.Y.Z) builds the package and uploads it
 # to PyPI with trusted publishing (OIDC), so no API token is stored here.
 
 "on":

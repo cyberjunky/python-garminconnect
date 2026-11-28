@@ -761,7 +761,7 @@ For package maintainers: releases are published to PyPI by GitHub Actions with
 token is needed or stored anywhere.
 
 1. Bump `version` in `pyproject.toml` and update `CHANGELOG.md`, then merge to `master`.
-2. Create a GitHub release with the tag `vX.Y.Z` matching that version.
+2. Create a GitHub release with the tag `X.Y.Z` (for example `0.3.21`) matching that version.
 
 Publishing the release runs [`publish.yml`](.github/workflows/publish.yml): it
 checks that the tag matches the package version, runs the tests, builds the
