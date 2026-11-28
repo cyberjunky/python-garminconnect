@@ -250,7 +250,6 @@ pre-commit-update = "pre-commit autoupdate"
 
 # Publishing
 build = "pdm build"
-publish = {composite = ["build", "pdm publish"]}
 
 # VCR cassette management
 record-vcr = {env = {GARMINTOKENS = "~/.garminconnect"}, cmd = "pdm run pytest tests/test_garmin.py -v --vcr-record=new_episodes"}

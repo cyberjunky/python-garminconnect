@@ -628,7 +628,6 @@ pdm run testcov     # Run tests with coverage report
 pdm run all         # Run all checks (lint + codespell + pre-commit + test)
 pdm run clean       # Clean build artifacts and cache files
 pdm run build       # Build package for distribution
-pdm run publish     # Build and publish to PyPI
 pdm run --list      # Show all available commands
 ```
 
@@ -757,46 +756,16 @@ health, activity, location, and account data. Do not commit them.
 
 ## 📦 Publishing
 
-For package maintainers:
+For package maintainers: releases are published to PyPI by GitHub Actions with
+[trusted publishing](https://docs.pypi.org/trusted-publishers/), so no PyPI
+token is needed or stored anywhere.
 
-**Setup PyPI credentials:**
+1. Bump `version` in `pyproject.toml` and update `CHANGELOG.md`, then merge to `master`.
+2. Create a GitHub release with the tag `vX.Y.Z` matching that version.
 
-```bash
-pip install twine
-# Edit with your preferred editor, or create via here-doc:
-# cat > ~/.pypirc <<'EOF'
-# [pypi]
-# username = __token__
-# password = <PyPI_API_TOKEN>
-# EOF
-```
-
-```ini
-[pypi]
-username = __token__
-password = <PyPI_API_TOKEN>
-```
-
-Recommended: use environment variables and restrict file perms
-
-```bash
-chmod 600 ~/.pypirc
-export TWINE_USERNAME="__token__"
-export TWINE_PASSWORD="<PyPI_API_TOKEN>"
-```
-
-**Publish new version:**
-
-```bash
-pdm run publish    # Build and publish to PyPI
-```
-
-**Alternative publishing steps:**
-
-```bash
-pdm run build      # Build package only
-pdm publish        # Publish pre-built package
-```
+Publishing the release runs [`publish.yml`](.github/workflows/publish.yml): it
+checks that the tag matches the package version, runs the tests, builds the
+package and uploads it to PyPI.
 
 ## 🤝 Contributing
 
