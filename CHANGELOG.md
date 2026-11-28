@@ -7,17 +7,17 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
-## [Unreleased]
+## [0.3.21] - 2026-11-28
 
 ### Added
 
-- **Dog profiles can be read, created, edited and deleted**: as in the Garmin Connect web app, including the dog's photo, dog activity stats and `set_activity_dogs()` for the dogs on an activity. Weight is in grams whatever the unit setting. Tested live; the China host is untested.
+- **Dog profiles can be read, created, edited and deleted**: as in the Garmin Connect web app, including the dog's photo, dog activity stats and `set_activity_dogs()` for the dogs on an activity. Weight is in grams whatever the unit setting. Tested live; the China host is untested. (#485)
 
 - **The start and end of a night's sleep can be changed**: new `set_sleep_window(cdate, sleep_start, sleep_end)` moves when the sleep recorded for a day began and ended, like the web app's "Edit sleep" dialog on the Sleep page. It reads the day's sleep record with `GET sleep-service/sleep/dailySleep?date`, replaces the four start and end timestamps and sends the whole record back with `PUT sleep-service/sleep/dailySleep/{id}`, the URL and method the web app uses. Start and end must be timezone-aware datetimes, so a night is never shifted by guessing the timezone; the method returns the record read back after the write and raises `ValueError` when the day has no sleep record. (#484)
 
 - **The primary wearable can be set**: new `set_primary_activity_tracker(device_id)` chooses the device Garmin uses for daily health metrics such as steps, stress and sleep (the web app's "Primary Wearable"), next to the existing `set_primary_training_device()`. It sends the request the web app's Device Priority page sends, a `PUT` to `device-service/deviceservice/device-info/{id}/primary-activity-tracker`; the device ID is in the URL and no body is needed. Tested live by switching the primary wearable from one device to another and back: Garmin answers 204, `get_primary_training_device()` shows the new device with `primaryWearableDevice: true`, and the primary training device stays unchanged. The two roles are independent: `set_primary_training_device()` alone leaves the primary wearable where it was. (#483)
 
-- **Photos can be added to and removed from an activity**: new `upload_activity_image(activity_id, image_path)` adds a JPEG or PNG the way the Garmin Connect web app does (a multipart `POST` to `activity-service/activity/{id}/image`) and returns the new image, including its `imageId`; `delete_activity_image(activity_id, image_id)` removes one (`DELETE …/image/{imageId}`). Until now photos could only be read with `get_activity_images()`. Both are in `demo.py` (Activities & Workouts, options E and F).
+- **Photos can be added to and removed from an activity**: new `upload_activity_image(activity_id, image_path)` adds a JPEG or PNG the way the Garmin Connect web app does (a multipart `POST` to `activity-service/activity/{id}/image`) and returns the new image, including its `imageId`; `delete_activity_image(activity_id, image_id)` removes one (`DELETE …/image/{imageId}`). Until now photos could only be read with `get_activity_images()`. Both are in `demo.py` (Activities & Workouts, options E and F). (#482)
 
 ### Fixed
 
@@ -25,7 +25,7 @@ page.
 
 ### Development
 
-- **Releases are published to PyPI by GitHub Actions with trusted publishing**: publishing a GitHub release tagged `vX.Y.Z` checks the tag against the package version, runs the tests, builds the package and uploads it, without a stored PyPI token. The manual `pdm run publish` script is removed.
+- **Releases are published to PyPI by GitHub Actions with trusted publishing**: publishing a GitHub release tagged `X.Y.Z` checks the tag against the package version, runs the tests, builds the package and uploads it, without a stored PyPI token. The manual `pdm run publish` script is removed. (#488)
 
 ## [0.3.20] - 2026-10-23
 
@@ -267,6 +267,7 @@ This release is primarily a security-hardening pass covering authentication, tok
 - Exception messages and debug logs no longer include raw server response bodies, CAS service tickets, or token contents.
 - Hardened the VCR cassette sanitizer (JSON bodies, MFA codes, tickets) and the exercise-catalog generator script against recording or publishing session/account data.
 
+[0.3.21]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.21
 [0.3.20]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.20
 [0.3.19]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.19
 [0.3.18]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.18
