@@ -950,7 +950,7 @@ menu_categories = {
                 "key": "upload_timed_strength_workout",
             },
             "a": {
-                "desc": "Scheduled workouts, next 60 days (incl. adaptive plans)",
+                "desc": "Scheduled workouts, next 60 days",
                 "key": "get_scheduled_workouts_by_period",
             },
             "b": {"desc": "Workout counts per sport", "key": "get_workout_count"},
