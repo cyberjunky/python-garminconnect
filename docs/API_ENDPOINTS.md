@@ -271,7 +271,7 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 | Method | Request | Notes | Verified |
 |---|---|---|---|
 | `get_workouts(start, limit, *, my_workouts_only, shared_workouts_only, include_atp, order_by, order_seq, sport_type_keys)` | `GET /workout-service/workouts?start&limit[&myWorkoutsOnly&sharedWorkoutsOnly&includeAtp&orderBy&orderSeq&sportTypeKey…]` | Existing method; the filters are new, optional keywords. | yes |
-| `get_scheduled_workouts_by_period(start, end)` | `GET /workout-service/schedule/workoutScheduleByPeriod?startDate&endDate` | Includes adaptive-plan sessions; the proper source for "next workout". | yes (empty) |
+| `get_scheduled_workouts_by_period(start, end)` | `GET /workout-service/schedule/workoutScheduleByPeriod?startDate&endDate` | Does not return adaptive-plan sessions in observed use; returns workouts exposed by this schedule endpoint. | yes |
 | `get_workout_count(include_atp=False)` | `GET /workout-service/workouts/count?includeAtp` | | yes |
 | `get_workout_sport_types()` | `GET /workout-service/workouts/sport-types` | | yes |
 | `get_workout_types()` | `GET /workout-service/workout/types` | Source of the ids in `garminconnect.workout`. | yes |
@@ -332,7 +332,7 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 |---|---|
 | `get_menstrual_data_for_date(fordate, today_date=None)` | Now sends `todayDate` (defaults to today in the user's timezone) like the web app always does. |
 | `request_reload(cdate, device_id=None)` | Optional device id appended to the path. |
-| `get_next_scheduled_workout()` | Docstring corrected: adaptive-plan sessions are available via `get_scheduled_workouts_by_period`. |
+| `get_next_scheduled_workout()` | Docstring clarified: adaptive-plan sessions not returned by `get_scheduled_workouts_by_period`. |
 | `today()`, `now()`, `get_user_timezone()` | New helpers; every default date/timestamp the library fills in now uses the profile timezone. |
 
 ## Differences found and deliberately kept
