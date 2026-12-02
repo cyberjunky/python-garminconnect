@@ -359,7 +359,8 @@ class WorkoutsMixin(GarminBase):
 
         Note: Garmin's calendar-service only returns workouts it has
         already committed to the visible calendar. For adaptive/Coach
-        plans, use :meth: 'get_adaptive_plan_workouts'.
+        plans, use :meth:`get_scheduled_workouts` together with
+        :meth:`get_adaptive_training_plan_by_id`.
         """
         today = self.today()
         next_month = today.month + 1 if today.month < 12 else 1
