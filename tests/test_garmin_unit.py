@@ -1453,7 +1453,8 @@ class TestSanitizedLoginErrors:
         with (
             patch("garminconnect.client.sso.time.sleep"),
             pytest.raises(
-                garminconnect.GarminConnectConnectionError, match="responseStatus=LOCKED"
+                garminconnect.GarminConnectConnectionError,
+                match="responseStatus=LOCKED",
             ) as exc,
         ):
             c._do_mobile_login(sess, "e@x.com", "pw")
@@ -2450,6 +2451,37 @@ class TestGearActivityHttpResponses:
         assert "revoked consent" in str(exc_info.value)
 
     @pytest.mark.parametrize(
+        ("body", "consent"),
+        [(_UPLOAD_CONSENT_DECLINED, True), ({"message": "precondition"}, False)],
+        ids=["consent", "other"],
+    )
+    @pytest.mark.parametrize("method", ["upload_activity", "import_activity"])
+    def test_raw_http_error_412_on_upload(self, tmp_path, body, consent, method):
+        from requests import HTTPError
+
+        tcx = tmp_path / "run.tcx"
+        tcx.write_text("<TrainingCenterDatabase/>", encoding="utf-8")
+        g = garminconnect.Garmin()
+        resp = _FakeResp(412, body)
+        with (
+            patch.object(
+                g.client,
+                "post",
+                side_effect=HTTPError("412 Precondition Failed", response=resp),
+            ),
+            pytest.raises(garminconnect.GarminConnectConnectionError) as exc_info,
+        ):
+            getattr(g, method)(str(tcx))
+        assert (
+            isinstance(exc_info.value, garminconnect.GarminConnectConsentRequiredError)
+            is consent
+        )
+        assert "Failed to read file" not in str(exc_info.value)
+        if consent:
+            assert exc_info.value.reason_code == 1
+            assert exc_info.value.response is resp
+
+    @pytest.mark.parametrize(
         ("body", "reason_code"),
         [(_CONSENT_NEVER_ANSWERED, 2), (_CONSENT_DECLINED, 1)],
     )
@@ -2467,7 +2499,7 @@ class TestGearActivityHttpResponses:
 
 
 class TestHttpErrorMapping:
-    """A 404 raises GarminConnectNotFoundError and a 412
+    """A 404 raises GarminConnectNotFoundError and a 412 with a reason code
     GarminConnectConsentRequiredError; other >=400 stay ConnectionError."""
 
     def _client(self, monkeypatch, resp):
@@ -2494,15 +2526,15 @@ class TestHttpErrorMapping:
             c._run_request("GET", "x")
         assert not isinstance(exc_info.value, garminconnect.GarminConnectNotFoundError)
 
-    def test_412_raises_consent_required(self, monkeypatch):
+    def test_412_without_reason_code_stays_connection_error(self, monkeypatch):
         body = {"message": "precondition failed"}
         c = self._client(monkeypatch, _FakeResp(412, body))
-        with pytest.raises(
-            garminconnect.GarminConnectConsentRequiredError
-        ) as exc_info:
+        with pytest.raises(garminconnect.GarminConnectConnectionError) as exc_info:
             c._run_request("POST", "upload-service/upload")
         assert str(exc_info.value) == "API Error 412 - precondition failed"
-        assert exc_info.value.reason_code is None
+        assert not isinstance(
+            exc_info.value, garminconnect.GarminConnectConsentRequiredError
+        )
 
     @pytest.mark.parametrize(
         ("body", "reason_code"),
@@ -2515,9 +2547,7 @@ class TestHttpErrorMapping:
     )
     def test_412_reason_code_is_parsed(self, monkeypatch, body, reason_code):
         c = self._client(monkeypatch, _FakeResp(412, body))
-        with pytest.raises(
-            garminconnect.GarminConnectConsentRequiredError
-        ) as exc_info:
+        with pytest.raises(garminconnect.GarminConnectConsentRequiredError) as exc_info:
             c._run_request("POST", "activity-service/activity")
         assert exc_info.value.reason_code == reason_code
 
@@ -2551,13 +2581,13 @@ class TestHttpErrorMapping:
             "upload-str-code",
         ],
     )
-    def test_412_reason_code_none_when_unusable(self, monkeypatch, resp):
+    def test_412_without_usable_reason_code_is_not_consent(self, monkeypatch, resp):
         c = self._client(monkeypatch, resp)
-        with pytest.raises(
-            garminconnect.GarminConnectConsentRequiredError
-        ) as exc_info:
+        with pytest.raises(garminconnect.GarminConnectConnectionError) as exc_info:
             c._run_request("POST", "activity-service/activity")
-        assert exc_info.value.reason_code is None
+        assert not isinstance(
+            exc_info.value, garminconnect.GarminConnectConsentRequiredError
+        )
         assert exc_info.value.response is resp
 
     def test_consent_required_reason_code_defaults_to_none(self):
@@ -2611,9 +2641,7 @@ class TestHttpErrorMapping:
     def test_connectapi_412_raises_consent_required(self, monkeypatch):
         resp = _FakeResp(412, _CONSENT_NEVER_ANSWERED)
         g = self._garmin(monkeypatch, resp)
-        with pytest.raises(
-            garminconnect.GarminConnectConsentRequiredError
-        ) as exc_info:
+        with pytest.raises(garminconnect.GarminConnectConsentRequiredError) as exc_info:
             g.connectapi("some/path")
         assert exc_info.value.response is resp
         assert exc_info.value.reason_code == 2
@@ -2621,12 +2649,40 @@ class TestHttpErrorMapping:
     def test_connectapi_412_without_reason_code(self, monkeypatch):
         resp = _NotJSONResp(412, "Precondition Failed")
         g = self._garmin(monkeypatch, resp)
-        with pytest.raises(
-            garminconnect.GarminConnectConsentRequiredError
-        ) as exc_info:
+        with pytest.raises(garminconnect.GarminConnectConnectionError) as exc_info:
             g.connectapi("some/path")
+        assert not isinstance(
+            exc_info.value, garminconnect.GarminConnectConsentRequiredError
+        )
         assert exc_info.value.response is resp
-        assert exc_info.value.reason_code is None
+
+    @pytest.mark.parametrize(
+        ("resp", "consent"),
+        [
+            (_FakeResp(412, _CONSENT_DECLINED), True),
+            (_FakeResp(412, {"message": "precondition failed"}), False),
+        ],
+        ids=["with-reason-code", "without"],
+    )
+    def test_raw_http_error_412_is_mapped_by_reason_code(self, resp, consent):
+        from requests import HTTPError
+
+        from garminconnect.api._common import _handle_api_errors
+
+        class _Api:
+            retry_attempts = 0
+
+            @_handle_api_errors("Test call")
+            def call(self, path):
+                raise HTTPError("412 Precondition Failed", response=resp)
+
+        with pytest.raises(garminconnect.GarminConnectConnectionError) as exc_info:
+            _Api().call("x")
+        assert (
+            isinstance(exc_info.value, garminconnect.GarminConnectConsentRequiredError)
+            is consent
+        )
+        assert exc_info.value.response is resp
 
     def test_connectapi_400_stays_connection_error_not_not_found(self, monkeypatch):
         g = self._garmin(monkeypatch, _FakeResp(400, {"message": "bad request"}))

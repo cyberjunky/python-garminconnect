@@ -1083,14 +1083,18 @@ class GarminBase:
         if consent_version is not None:
             return str(_coerce_positive_id(consent_version, "consent_version"))
         texts = self.get_consent_text("DI_CONNECT_UPLOAD", locale)
-        first = texts[0] if isinstance(texts, list) and texts else None
-        version = first.get("version") if isinstance(first, dict) else None
-        text = "" if isinstance(version, bool) else str(version).strip()
-        if not (text.isascii() and text.isdigit()):
+        versions = []
+        for item in texts if isinstance(texts, list) else []:
+            version = item.get("version") if isinstance(item, dict) else None
+            text = "" if isinstance(version, bool) else str(version).strip()
+            if text.isascii() and text.isdigit():
+                versions.append(int(text))
+        if not versions:
             raise GarminConnectConnectionError(
                 "Upload consent text has no usable version; pass consent_version"
             )
-        return text
+        # Use the newest version if Garmin ever lists more than one.
+        return str(max(versions))
 
     def grant_upload_consent(
         self, consent_version: int | str | None = None, locale: str = "en-US"
@@ -1100,7 +1104,7 @@ class GarminBase:
         POST /gdprconsent-service/consent/grant with
         ``{"consentTypeId": "DI_CONNECT_UPLOAD", "consentLocale", "consentVersion"}``,
         which is what the web app's "Agree" sends. Without ``consent_version``
-        the current version is read from ``get_consent_text()``. Returns the
+        the newest version listed by ``get_consent_text()`` is used. Returns the
         consent with ``consentState: "GRANTED"``. Granting cannot be undone
         with this library: ``decline_upload_consent()`` is refused (406) once
         consent is granted, and withdrawing it in Garmin Connect deletes the
@@ -1136,8 +1140,8 @@ class GarminBase:
         406 "Deletion Prompt Required", because withdrawing granted consent
         deletes the account's data, which this library does not offer. Writes
         such as uploads may be refused afterwards; ``grant_upload_consent()``
-        undoes it. Without ``consent_version`` the current version is read from
-        ``get_consent_text()``. It does not change the device upload preference
+        undoes it. Without ``consent_version`` the newest version listed by
+        ``get_consent_text()`` is used. It does not change the device upload preference
         (``account.deviceSync``), which the web app sets separately.
         """
         locale = _validate_consent_locale(locale)
