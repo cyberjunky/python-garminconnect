@@ -623,6 +623,9 @@ class _Client:
         self.calls.append((method, path, kw))
         if kw.get("api"):
             return {"ok": True}
+        if (method, path) == ("POST", f"{_N}/recipes"):
+            # Garmin answers a recipe create with the new recipe.
+            return _Resp(200, {"recipeId": 28493, "foodId": "new-recipe"})
         return _Resp(204)
 
     def put(self, _domain, path, **kw):
@@ -633,6 +636,9 @@ class _Client:
 
     def delete(self, _domain, path, **kw):
         return self._record("DELETE", path, kw)
+
+    def patch(self, _domain, path, **kw):
+        return self._record("PATCH", path, kw)
 
 
 _DAY_LOG = {
@@ -1993,7 +1999,385 @@ def test_unknown_nutrient_keys_of_any_type_are_named(wapi):
     g, _, client = wapi
     with pytest.raises(ValueError, match=r"unknown nutrient\(s\) \['42', 'gluten'\]"):
         g.create_custom_food("Bar", "G", 100, 250, nutrients={"gluten": 1, 42: 0})
+
+
+# --- recipes -------------------------------------------------------------------
+
+_RECIPE = {
+    "recipeId": 28490,
+    "foodId": "r1",
+    "recipeName": "Pancakes",
+    "yield": 4.0,
+    "regionCode": "PT",
+    "languageCode": "pt-PT",
+    "nutritionContent": {"servingId": "x", "servingUnit": "SERVING"},
+    "ingredients": [
+        {
+            "foodMetaData": {"foodId": "5388", "source": "FATSECRET"},
+            "selectedNutritionContent": {"servingId": "54068"},
+            "nutritionContents": [{"servingId": "other"}],
+            "servingQty": 2.0,
+        },
+        {
+            "foodMetaData": {"foodId": "777", "source": "FATSECRET"},
+            "selectedNutritionContent": {"servingId": "1"},
+            "servingQty": 1.0,
+        },
+    ],
+}
+
+
+def test_recipe_reads(api):
+    g, rec = api
+    g.get_recipes("pan", limit=5)
+    assert rec.calls[-1][1] == f"{_N}/recipes"
+    assert rec.calls[-1][2]["params"] == {
+        "start": 0,
+        "limit": 5,
+        "searchExpression": "pan",
+    }
+    g.get_recipe("r1")
+    assert rec.calls[-1][1] == f"{_N}/recipes/r1"
+    assert rec.calls[-1][2]["params"] == {"includeInactive": "true"}
+
+
+def test_create_recipe(wapi):
+    g, _, client = wapi
+    g.create_recipe(
+        "Pancakes", 4, [{"food_id": 5388, "serving_id": "54068", "servings": 2}]
+    )
+    method, path, kw = client.calls[-1]
+    assert (method, path) == ("POST", f"{_N}/recipes")
+    assert kw["json"] == {
+        "recipeName": "Pancakes",
+        "yield": 4.0,
+        "servingUnit": "SERVING",
+        **_SETTINGS,
+        "ingredients": [
+            {
+                "foodId": "5388",
+                "servingId": "54068",
+                "servingQty": 2.0,
+                "foodSource": "FATSECRET",
+                **_SETTINGS,
+                "deleteIngredient": False,
+            }
+        ],
+    }
+    food = [{"food_id": 1, "serving_id": 2}]
+    for args in (("", 4, food), ("P", 0, food), ("P", 4, [])):
+        with pytest.raises(ValueError):
+            g.create_recipe(*args)
+
+
+def test_update_recipe_renames_and_keeps_ingredients(wapi):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = _RECIPE
+    g.update_recipe("r1", name="Crepes")
+    method, path, kw = client.calls[-1]
+    assert (method, path) == ("PATCH", f"{_N}/recipes/r1")
+    body = kw["json"]
+    assert body["recipeId"] == 28490
+    assert body["foodId"] == "r1"
+    assert body["recipeName"] == "Crepes"
+    assert body["yield"] == 4.0
+    assert body["servingUnit"] == "SERVING"
+    assert [
+        (i["foodId"], i["servingId"], i["servingQty"], i["deleteIngredient"])
+        for i in body["ingredients"]
+    ] == [("5388", "54068", 2.0, False), ("777", "1", 1.0, False)]
+
+
+@pytest.mark.parametrize("flag", ["isInactive", "deleteIngredient"])
+def test_update_recipe_keeps_a_removed_ingredient_out(wapi, flag):
+    g, rec, client = wapi
+    removed = {
+        "foodMetaData": {"foodId": "999", "source": "FATSECRET"},
+        "selectedNutritionContent": {"servingId": "9"},
+        "servingQty": 1.0,
+        flag: True,
+    }
+    rec.responses[f"{_N}/recipes/"] = {
+        **_RECIPE,
+        "ingredients": [*_RECIPE["ingredients"], removed],
+    }
+    g.update_recipe("r1", name="Crepes")
+    body = client.calls[-1][2]["json"]
+    # The read includes inactive ingredients; a rename doesn't bring one back.
+    assert [(i["foodId"], i["deleteIngredient"]) for i in body["ingredients"]] == [
+        ("5388", False),
+        ("777", False),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stored", "sent"),
+    [
+        ({"foodMetaData": {"brandName": "Acme"}}, "Acme"),
+        ({"brandName": "Top", "foodMetaData": {"brandName": "Acme"}}, "Top"),
+        ({"brandName": None, "foodMetaData": {"brandName": "Acme"}}, None),
+    ],
+)
+def test_update_recipe_keeps_a_brand_from_its_metadata(wapi, stored, sent):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = {**_RECIPE, **stored}
+    g.update_recipe("r1", name="Crepes")
+    assert client.calls[-1][2]["json"]["brandName"] == sent
+
+
+def test_update_recipe_replaces_ingredients(wapi):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = _RECIPE
+    g.update_recipe(
+        "r1",
+        ingredients=[
+            {"food_id": "5388", "serving_id": "54068", "servings": 3},
+            {"food_id": "42", "serving_id": "7"},
+        ],
+    )
+    got = [
+        (i["foodId"], i["servingId"], i["servingQty"], i["deleteIngredient"])
+        for i in client.calls[-1][2]["json"]["ingredients"]
+    ]
+    # Garmin refuses the same food and serving twice, so 5388 is sent once.
+    assert got == [
+        ("5388", "54068", 3.0, False),
+        ("42", "7", 1.0, False),
+        ("777", "1", 1.0, True),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        (_Unreadable(200, "x"), "could not be read"),
+        (_Resp(200), "holds no usable ID"),
+        (_Resp(204), "holds no usable ID"),
+        # get_recipe and delete_recipe need the foodId, not the recipeId.
+        (_Resp(200, {"recipeId": 28493}), "holds no usable ID"),
+        (_Resp(200, {"recipeId": 28493, "foodId": {"id": 1}}), "holds no usable ID"),
+    ],
+)
+def test_a_recipe_create_without_a_readable_answer_says_it_was_saved(
+    wapi, monkeypatch, answer, says
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, _, client = wapi
+    monkeypatch.setattr(client, "post", lambda *_a, **_kw: answer)
+    with pytest.raises(
+        GarminConnectConnectionError,
+        match=f"accepted the new recipe, but .*{says}.*your recipes",
+    ) as info:
+        g.create_recipe("Pancakes", 4, [{"food_id": 5388, "serving_id": "54068"}])
+    assert info.value.__notes__ == [
+        "Garmin accepted the new recipe: check your recipes before retrying."
+    ]
+
+
+def test_a_recipe_edit_holds_the_lock_from_read_to_write(wapi, monkeypatch):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = _RECIPE
+    events: list[str] = []
+    free_elsewhere = _watch_edit_lock(monkeypatch, events)
+
+    def connectapi(path, **kwargs):
+        if path.startswith(f"{_N}/recipes/"):
+            events.append("read")
+            assert not free_elsewhere()
+        return rec.connectapi(path, **kwargs)
+
+    def patch(*_a, **_kw):
+        events.append("write")
+        assert not free_elsewhere()
+        return _Resp(204)
+
+    monkeypatch.setattr(g, "connectapi", connectapi)
+    monkeypatch.setattr(client, "patch", patch)
+    g.update_recipe("r1", name="Crepes")
+    # One hold spans the read and the write.
+    assert events == ["lock", "read", "write", "unlock"]
+    assert free_elsewhere()
+
+
+@pytest.mark.parametrize(("status", "held"), [(None, True), (503, True), (400, False)])
+def test_an_unanswered_recipe_edit_holds_the_next_one(
+    wapi, monkeypatch, clock, status, held
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = _RECIPE
+
+    def patch(*_a, **_kw):
+        err = GarminConnectConnectionError("no answer")
+        if status is not None:
+            err.response = _Resp(status)
+        raise err
+
+    monkeypatch.setattr(client, "patch", patch)
+    with pytest.raises(GarminConnectConnectionError, match="no answer") as info:
+        g.update_recipe("r1", name="Crepes")
+    assert getattr(info.value, "__notes__", []) == (
+        ["Garmin may have applied the recipe edit: check the recipe before retrying."]
+        if held
+        else []
+    )
+    monkeypatch.setattr(client, "patch", lambda *_a, **_kw: _Resp(204))
+    reads = len(rec.calls)
+    if held:
+        with pytest.raises(GarminConnectConnectionError, match="try again in 300 s"):
+            g.update_recipe("r1", name="Crepes")
+        assert len(rec.calls) == reads
+        clock.now += 301
+    g.update_recipe("r1", name="Crepes")
+    assert len(rec.calls) > reads
+
+
+def test_an_unreadable_recipe_edit_answer_says_it_was_saved(wapi, monkeypatch):
+    from garminconnect import GarminConnectConnectionError
+
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = _RECIPE
+    monkeypatch.setattr(client, "patch", lambda *_a, **_kw: _Unreadable(200, "x"))
+    with pytest.raises(
+        GarminConnectConnectionError, match="accepted the recipe edit, but"
+    ) as info:
+        g.update_recipe("r1", name="Crepes")
+    assert info.value.__notes__ == [
+        "Garmin accepted the recipe edit: check the recipe before retrying."
+    ]
+    # Garmin answered, so the edit is in place and the next one may run.
+    monkeypatch.setattr(client, "patch", lambda *_a, **_kw: _Resp(204))
+    g.update_recipe("r1", name="Crepes")
+
+
+@pytest.mark.parametrize(("status", "noted"), [(None, True), (503, True), (400, False)])
+def test_a_recipe_create_without_a_definite_answer_may_have_been_saved(
+    wapi, monkeypatch, status, noted
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, _, client = wapi
+
+    def post(*_a, **_kw):
+        err = GarminConnectConnectionError("no answer")
+        if status is not None:
+            err.response = _Resp(status)
+        raise err
+
+    monkeypatch.setattr(client, "post", post)
+    with pytest.raises(GarminConnectConnectionError, match="no answer") as info:
+        g.create_recipe("Pancakes", 4, [{"food_id": 5388, "serving_id": "54068"}])
+    assert getattr(info.value, "__notes__", []) == (
+        ["Garmin may have applied the new recipe: check your recipes before retrying."]
+        if noted
+        else []
+    )
+
+
+def test_update_recipe_errors(wapi):
+    g, rec, client = wapi
+    with pytest.raises(ValueError, match="nothing"):
+        g.update_recipe("r1")
+    rec.responses[f"{_N}/recipes/"] = {}
+    with pytest.raises(ValueError, match="no recipe"):
+        g.update_recipe("r1", name="x")
+    assert not client.calls
+
+
+def test_delete_recipe_and_photo(wapi, monkeypatch, tmp_path):
+    g, _, client = wapi
+    g.delete_recipe("r1")
+    assert client.calls[-1][:2] == ("DELETE", f"{_N}/recipes/r1")
+    _answer_writes(client, monkeypatch, _MEDIA)
+    photo = tmp_path / "p.jpg"
+    photo.write_bytes(b"\xff\xd8\xff")
+    g.upload_nutrition_image("recipe", "r1", photo)
+    assert client.calls[-1][:2] == (
+        "POST",
+        f"{_N}/food/upload-image/NUTRITION_RECIPE/r1",
+    )
+
+
+def test_recipe_merges_repeated_ingredients(wapi):
+    g, _, client = wapi
+    g.create_recipe(
+        "Oats",
+        2,
+        [
+            {"food_id": "5388", "serving_id": "9"},
+            {"food_id": "5388", "serving_id": "9", "servings": 2},
+            {"food_id": "5388", "serving_id": "10"},
+        ],
+    )
+    got = [
+        (i["foodId"], i["servingId"], i["servingQty"])
+        for i in client.calls[-1][2]["json"]["ingredients"]
+    ]
+    assert got == [("5388", "9", 3.0), ("5388", "10", 1.0)]
+
+
+def test_update_recipe_brand_and_missing_ids(wapi):
+    import copy
+
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = _RECIPE
+    g.update_recipe("r1", brand_name="")
+    assert client.calls[-1][2]["json"]["brandName"] is None
+    broken = copy.deepcopy(_RECIPE)
+    del broken["ingredients"][1]["selectedNutritionContent"]
+    rec.responses[f"{_N}/recipes/"] = broken
+    with pytest.raises(ValueError, match="serving id"):
+        g.update_recipe("r1", name="x")
+    assert len(client.calls) == 1
+
+
+def test_transport_patch_sends_patch(monkeypatch):
+    g = Garmin()
+    c = g.client
+    seen = []
+
+    class _JsonResp:
+        status_code = 200
+        content = b"{}"
+
+        def json(self):
+            return {"ok": True}
+
+    def request(method, url, **kw):
+        seen.append((method, url, kw.get("json")))
+        return _JsonResp()
+
+    monkeypatch.setattr(c, "get_api_headers", dict)
+    monkeypatch.setattr(c._api_session, "request", request)
+    got = c.patch("connectapi", "nutrition-service/recipes/r1", json={"a": 1}, api=True)
+    assert got == {"ok": True}
+    assert seen[0][0] == "PATCH"
+    assert seen[0][1].endswith("/nutrition-service/recipes/r1")
+    assert seen[0][2] == {"a": 1}
+
+
+def test_recipe_duplicates_must_share_a_valid_source(wapi):
+    g, _, client = wapi
+    same = {"food_id": "5388", "serving_id": "9"}
+    with pytest.raises(ValueError, match="source"):
+        g.create_recipe("Oats", 2, [same, {**same, "source": "MFP"}])
+    garmin, fatsecret = {**same, "source": "GARMIN"}, {**same, "source": "FATSECRET"}
+    with pytest.raises(ValueError, match="different sources"):
+        g.create_recipe("Oats", 2, [garmin, same, fatsecret])
     assert client.calls == []
+
+
+@pytest.mark.parametrize("order", ["omitted_first", "given_first"])
+def test_recipe_duplicates_take_the_one_given_source(wapi, order):
+    g, _, client = wapi
+    same = {"food_id": "5388", "serving_id": "9"}
+    garmin = {**same, "source": "GARMIN", "servings": 2}
+    foods = [same, garmin] if order == "omitted_first" else [garmin, same]
+    g.create_recipe("Oats", 2, foods, region_code="US", language_code="en-US")
+    (item,) = client.calls[-1][2]["json"]["ingredients"]
+    assert (item["foodSource"], item["servingQty"]) == ("GARMIN", 3.0)
 
 
 @pytest.mark.parametrize(
@@ -2479,4 +2863,103 @@ def test_custom_food_brand_must_be_a_name_or_empty(wapi, bad):
         g.create_custom_food("Oats", "g", 100, 380, brand_name=bad)
     with pytest.raises(ValueError, match="brand_name"):
         g.update_custom_food("abc123", brand_name=bad)
+    assert client.calls == []
+
+
+def test_update_recipe_keeps_a_kept_ingredients_source_and_locale(wapi):
+    import copy
+
+    g, rec, client = wapi
+    recipe = copy.deepcopy(_RECIPE)
+    recipe["ingredients"][1]["foodMetaData"] = {
+        "foodId": "777",
+        "source": "GARMIN",
+        "regionCode": "US",
+        "languageCode": "en-US",
+    }
+    rec.responses[f"{_N}/recipes/"] = recipe
+    g.update_recipe(
+        "r1",
+        ingredients=[
+            {"food_id": "777", "serving_id": "1", "servings": 4},
+            {"food_id": "42", "serving_id": "7"},
+        ],
+    )
+    sent = {i["foodId"]: i for i in client.calls[-1][2]["json"]["ingredients"]}
+    assert sent["777"]["foodSource"] == "GARMIN"
+    assert (sent["777"]["regionCode"], sent["777"]["languageCode"]) == ("US", "en-US")
+    assert sent["777"]["servingQty"] == 4.0
+    assert sent["42"]["foodSource"] == "FATSECRET"
+    assert sent["42"]["regionCode"] == "PT"
+
+
+def test_update_recipe_reads_a_flat_ingredient_locale_first(wapi):
+    import copy
+
+    g, rec, client = wapi
+    recipe = copy.deepcopy(_RECIPE)
+    recipe["ingredients"][1].update({"regionCode": "GB", "languageCode": "en-GB"})
+    rec.responses[f"{_N}/recipes/"] = recipe
+    g.update_recipe("r1", name="Renamed")
+    sent = client.calls[-1][2]["json"]["ingredients"][1]
+    assert (sent["regionCode"], sent["languageCode"]) == ("GB", "en-GB")
+
+
+def test_recipe_repeat_without_a_source_takes_the_first_one(wapi):
+    g, _, client = wapi
+    same = {"food_id": "5388", "serving_id": "9"}
+    g.create_recipe("Oats", 2, [{**same, "source": "GARMIN"}, same])
+    (item,) = client.calls[-1][2]["json"]["ingredients"]
+    assert (item["foodSource"], item["servingQty"]) == ("GARMIN", 2.0)
+
+
+def test_update_recipe_clears_notes(wapi):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = {**_RECIPE, "notes": "old"}
+    g.update_recipe("r1", notes="")
+    assert client.calls[-1][2]["json"]["notes"] is None
+
+
+def test_recipe_fields_are_checked_before_any_request(wapi):
+    g, rec, client = wapi
+    with pytest.raises(ValueError):
+        g.create_recipe(" ", 2, [{"food_id": "1", "serving_id": "2"}])
+    with pytest.raises(ValueError):
+        g.update_recipe("r1", servings=0)
+    assert rec.calls == []
+    assert client.calls == []
+
+
+def test_recipe_rejects_an_empty_source_and_an_endless_total(wapi):
+    g, _, client = wapi
+    same = {"food_id": "5388", "serving_id": "9", "source": "GARMIN"}
+    with pytest.raises(ValueError, match="source"):
+        g.create_recipe("Oats", 2, [same, {**same, "source": ""}])
+    with pytest.raises(ValueError, match="source"):
+        g.create_recipe("Oats", 2, [{**same, "source": ""}])
+    with pytest.raises(ValueError, match="finite"):
+        g.create_recipe("Oats", 2, [{**same, "servings": 1e308}] * 2)
+    g.create_recipe("Oats", 2, [{**same, "servings": 1}, {**same, "servings": 2}])
+    (item,) = client.calls[-1][2]["json"]["ingredients"]
+    assert item["servingQty"] == 3.0
+
+
+def test_update_recipe_keeps_its_known_locale_field(wapi):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = {
+        **_RECIPE,
+        "regionCode": "US",
+        "languageCode": None,
+    }
+    g.update_recipe("r1", name="Pancakes 2")
+    body = client.calls[-1][2]["json"]
+    assert (body["regionCode"], body["languageCode"]) == ("US", "pt-PT")
+
+
+@pytest.mark.parametrize("field", ["brand_name", "notes"])
+@pytest.mark.parametrize("bad", [False, 0, "   "])
+def test_update_recipe_rejects_bad_brand_or_notes(wapi, field, bad):
+    g, _, client = wapi
+    with pytest.raises(ValueError, match=field):
+        g.update_recipe("abc123", **{field: bad})
     assert client.calls == []
