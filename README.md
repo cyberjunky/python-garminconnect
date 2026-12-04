@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **297 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **307 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,7 +52,7 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 375 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 385 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 17 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 8 methods (basic user info, settings)
@@ -71,7 +71,7 @@ Make your selection:
 - **Activity Editing**: 3 methods (set activity description, set strength-activity exercise sets)
 - **Activity Details & Courses**: 13 methods (laps, rounds, step/jump/swim details, map and polyline, activity search, courses)
 - **Dogs**: 12 methods (dog profiles, breeds, stats, create/edit/retire/delete, photo upload, dogs on activities)
-- **Nutrition**: 11 methods (food search, name suggestions, barcode lookup, foods from a description, recent foods, meal definitions over a range, weekly calorie summary, reference data, micronutrient guidance, custom-food serving units)
+- **Nutrition**: 21 methods (food search, name suggestions, barcode lookup, foods from a description and from a meal photo, recent foods, logging, changing, copying, moving and removing foods, quick add, meal definitions and nutrition goals, goal calculation, weekly calorie summary, reference data, micronutrient guidance, custom-food serving units)
 
 ### Interactive Features
 
@@ -92,7 +92,7 @@ This library enables developers to programmatically access Garmin Connect data i
 
 - **Health Metrics**: Heart rate, sleep, stress, body composition, SpO2, HRV
 - **Activity Data**: Workouts, typed workout uploads (running, cycling, swimming, strength), workout scheduling, exercises, training status, performance metrics, import-style uploads (no Strava re-export)
-- **Nutrition**: Daily food logs, meals and settings, food search and barcode lookup, recent foods, weekly calorie summaries
+- **Nutrition**: Food search, barcode and photo recognition, logging foods and quick adds, meals, goals and settings, weekly calorie summaries
 - **Golf**: Scorecard summaries, scorecard details, shot-by-shot data
 - **Device Information**: Connected devices, settings, alarms, solar data
 - **Goals & Achievements**: Personal records, badges, challenges, race predictions
@@ -134,13 +134,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (297 API methods)
+python3 ./demo.py      # comprehensive demo (307 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-375 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+385 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (22)</summary>
 
@@ -597,10 +597,13 @@ python3 ./demo.py      # comprehensive demo (297 API methods)
 
 </details>
 
-<details><summary><b>Nutrition</b> (11)</summary>
+<details><summary><b>Nutrition</b> (21)</summary>
 
 | Method | Description |
 | --- | --- |
+| `calculate_nutrition_goals(weight_change_type, current_weight_grams, target_weight_grams, weight_change_rate_grams=None, activity_level=None, active_daily_calories=None, …)` | Return the calorie and macro goals Garmin recommends; nothing is saved. |
+| `copy_food_logs(from_date, to_dates, log_ids, target_meal_id=None, target_meal_time=None)` | Copy logged foods to one or more other days. |
+| `delete_food_logs(cdate, log_ids)` | Remove logged foods (and quick adds) from a day. |
 | `get_custom_food_serving_units()` | Return the serving units a custom food can use. |
 | `get_food_autocomplete(query, region_code=None, language_code=None)` | Return search suggestions for a partly typed food name. |
 | `get_micronutrient_guidance(age, gender, is_pregnant=False)` | Return recommended daily micronutrient targets. |
@@ -609,9 +612,16 @@ python3 ./demo.py      # comprehensive demo (297 API methods)
 | `get_nutrition_metadata(metadata_type='ALL_DEFAULTS')` | Return nutrition reference data: serving units, regions, meals. |
 | `get_recent_foods(cdate=None, meal_id=None, start=0, …)` | Return recently and frequently logged foods as of `cdate`. |
 | `get_weekly_calorie_summary(end=None)` | Return calories eaten per week, with goals, for the 52 weeks up to `end`. |
+| `log_food(cdate, meal_id, food_id, serving_id, servings=1.0, source='FATSECRET', meal_time=None, …)` | Log a food to a meal. |
 | `lookup_food_by_barcode(barcode, region_code=None, language_code=None)` | Look up a food by its EAN or UPC barcode. |
+| `move_food_logs(from_date, to_date, log_ids, target_meal_id=None, target_meal_time=None)` | Move logged foods to another day (or another meal on the same day). |
 | `parse_food_description(text, region_code=None, language_code=None)` | Turn a free-text description such as "2 eggs and toast" into foods. |
+| `quick_add_food(cdate, meal_id, calories, name=None, carbs=None, protein=None, …)` | Log calories (and optionally macros in grams) without picking a food. |
+| `recognize_food_image(image_path, region_code=None, language_code=None)` | Ask Garmin which foods are in a meal photo (JPEG). |
 | `search_foods(query, start=0, limit=20, region_code=None, …)` | Search Garmin's food database. |
+| `update_food_log(cdate, log_id, servings=None, serving_id=None, meal_id=None, …)` | Change the amount, serving, meal or time of a logged food. |
+| `update_nutrition_meals(cdate, changes)` | Change meal definitions (name, time window, goals, enabled) from `cdate` on. |
+| `update_nutrition_settings(cdate, changes)` | Change nutrition goals and settings from `cdate` on. |
 
 </details>
 <!-- METHODS:END -->
@@ -1055,7 +1065,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 297 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 307 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 
