@@ -843,3 +843,145 @@ def test_metadata_normalises_garmin_muscle_typos(gen, tmp_path):
         "ADDUCTORS",
     ]
     assert meta[("LUNGE", "SIDE_LUNGE")]["secondary_muscles"] == ["SHOULDERS"]
+
+
+# --------------------------------------------------------------------------
+# --check: test the shipped catalog without writing it
+# --------------------------------------------------------------------------
+
+CATALOG = (
+    "_RAW: list[tuple[str, str, str]] = [\n"
+    '    ("Squat", "SQUAT", "", "Squat", (), (), ()),\n'
+    '    ("Back Squat", "SQUAT", "BACK_SQUAT", "Back Squat", (), (), ()),\n'
+    '    ("Old Squat", "SQUAT", "OLD_SQUAT", "Old Squat", (), (), ()),\n'
+    '    ("Plank", "PLANK", "PLANK", "Plank", (), (), ()),\n'
+    "]\n"
+    'CATEGORIES: list[str] = ["PLANK", "SQUAT", "EMPTY"]\n'
+)
+
+
+def test_load_catalog_reads_categories_and_names(gen, tmp_path):
+    path = tmp_path / "exercises.py"
+    path.write_text(CATALOG, encoding="utf-8")
+    categories, names = gen.load_catalog(path)
+    assert categories == ["PLANK", "SQUAT", "EMPTY"]
+    # Category-only rows add no name.
+    assert names == {"SQUAT": ["BACK_SQUAT", "OLD_SQUAT"], "PLANK": ["PLANK"]}
+
+
+def test_load_catalog_refuses_a_file_without_rows(gen, tmp_path):
+    path = tmp_path / "exercises.py"
+    path.write_text("CATEGORIES = []\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="_RAW"):
+        gen.load_catalog(path)
+
+
+def test_load_catalog_reads_the_shipped_catalog(gen):
+    from garminconnect import exercises
+
+    categories, names = gen.load_catalog()
+    assert categories == exercises.CATEGORIES
+    n_rows = sum(1 for e in exercises.EXERCISES if e["exercise"])
+    assert sum(len(n) for n in names.values()) == n_rows
+
+
+def test_check_reports_rejected_categories_and_names(gen):
+    api = FakeApi({"SQUAT"}, {"SQUAT": {"BACK_SQUAT"}})
+    v = _verifier(gen, api)
+    rejected_cats, rejected = v.check(
+        ["SQUAT", "PLANK"],
+        {"SQUAT": ["BACK_SQUAT", "OLD_SQUAT"], "PLANK": ["PLANK"]},
+    )
+    assert rejected_cats == ["PLANK"]
+    assert rejected == {"PLANK": ["PLANK"], "SQUAT": ["OLD_SQUAT"]}
+    # Names of a rejected category are not uploaded.
+    uploaded = {
+        s["exerciseName"]
+        for w in api.uploads
+        for s in w["workoutSegments"][0]["workoutSteps"]
+    }
+    assert "PLANK" not in uploaded
+    assert api.workouts == {}
+    assert v.created == v.deleted == len(api.deleted)
+
+
+def test_check_cleans_up_after_an_aborted_upload(gen):
+    api = FakeApi({"A", "B"}, {}, fail_on_upload=2)
+    v = _verifier(gen, api)
+    with pytest.raises(RuntimeError, match="network down"):
+        v.check(["A", "B"], {})
+    assert api.workouts == {}
+    assert v.pending == []
+
+
+def _run_check(gen, monkeypatch, tmp_path, api, *extra):
+    path = tmp_path / "exercises.py"
+    path.write_text(CATALOG, encoding="utf-8")
+    api.login = lambda tokens: None
+    import garminconnect
+
+    monkeypatch.setattr(garminconnect, "Garmin", lambda: api)
+
+    def no_download(*a, **k):
+        raise AssertionError("--check must not download anything")
+
+    monkeypatch.setattr(gen, "download", no_download)
+    argv = ["--check", "--catalog", str(path), "--delay", "0", *extra]
+    gen.main(argv)
+    return path
+
+
+def test_check_main_passes_and_writes_nothing(gen, tmp_path, monkeypatch, capsys):
+    api = FakeApi(
+        {"SQUAT", "PLANK", "EMPTY"},
+        {"SQUAT": {"BACK_SQUAT", "OLD_SQUAT"}, "PLANK": {"PLANK"}},
+    )
+    path = _run_check(
+        gen, monkeypatch, tmp_path, api, "--tokens", "t", "--i-understand-this-writes"
+    )
+    out = capsys.readouterr().out
+    assert "Categories accepted: 3 of 3" in out
+    assert "Exercise names kept: 3 of 3" in out
+    assert "Every category and exercise name" in out
+    assert path.read_text(encoding="utf-8") == CATALOG
+    assert api.workouts == {}
+
+
+def test_check_main_exits_1_when_garmin_rejects_part(
+    gen, tmp_path, monkeypatch, capsys
+):
+    api = FakeApi({"SQUAT", "PLANK"}, {"SQUAT": {"BACK_SQUAT"}, "PLANK": {"PLANK"}})
+    with pytest.raises(SystemExit) as exc_info:
+        _run_check(
+            gen,
+            monkeypatch,
+            tmp_path,
+            api,
+            "--tokens",
+            "t",
+            "--i-understand-this-writes",
+        )
+    assert "--verify" in str(exc_info.value)
+    out = capsys.readouterr().out
+    assert "Rejected categories: EMPTY" in out
+    assert "Rejected in SQUAT: OLD_SQUAT" in out
+    assert (tmp_path / "exercises.py").read_text(encoding="utf-8") == CATALOG
+    assert api.workouts == {}
+
+
+def test_check_refuses_without_confirmation(gen, tmp_path, monkeypatch):
+    import garminconnect
+
+    def no_login(*a, **k):
+        raise AssertionError("must not log in")
+
+    monkeypatch.setattr(garminconnect, "Garmin", no_login)
+    with pytest.raises(SystemExit) as exc_info:
+        gen.main(["--check", "--tokens", "x"])
+    assert "--i-understand-this-writes" in str(exc_info.value)
+    with pytest.raises(SystemExit) as exc_info:
+        gen.main(["--check", "--i-understand-this-writes"])
+    assert "--tokens" in str(exc_info.value)
+    with pytest.raises(SystemExit) as exc_info:
+        gen.main(["--check", "--verify"])
+    assert "only one of" in str(exc_info.value)
