@@ -65,6 +65,17 @@ def _require_window(
     return start_utc, end_utc
 
 
+def _require_whole_seconds(value: datetime, name: str) -> datetime:
+    """Return ``value`` if it has no fractional seconds.
+
+    Garmin keeps nap times to the second, so a fraction would be dropped from
+    the timestamps but not from the duration or from a nap's id.
+    """
+    if value.microsecond:
+        raise ValueError(f"{name} must be a whole second (no microseconds)")
+    return value
+
+
 def _epoch_ms(dt: datetime) -> int:
     """Return an aware datetime as epoch milliseconds."""
     return (dt - _EPOCH_UTC) // timedelta(milliseconds=1)
@@ -87,7 +98,8 @@ def _nap_ms(value: Any, name: str) -> int:
                 f"like '2026-12-04T13:00:00', got: {value!r}"
             ) from e
         return _epoch_ms(parsed.replace(tzinfo=UTC))
-    return _epoch_ms(_require_aware(value, name).astimezone(UTC))
+    value = _require_whole_seconds(_require_aware(value, name), name)
+    return _epoch_ms(value.astimezone(UTC))
 
 
 class HealthMixin(GarminBase):
@@ -1190,8 +1202,10 @@ class HealthMixin(GarminBase):
         Garmin would silently replace a night that is already there, which
         could be one recorded by a watch, so the day is read first and a
         ``ValueError`` is raised if it has sleep; change that night with
-        :meth:`set_sleep_window` instead. A night cannot be deleted: Garmin
-        answers 405 and the web app has no delete. Returns the sleep record
+        :meth:`set_sleep_window` instead. The check is a read before the
+        write, and Garmin's POST takes no precondition, so a night that a
+        watch syncs between the two is still replaced. A night cannot be
+        deleted: Garmin answers 405 and the web app has no delete. Returns the sleep record
         read back after the write; its ``id`` is the start timestamp.
         """
         cdate, start, end = self._sleep_window_utc(cdate, sleep_start, sleep_end)
@@ -1268,6 +1282,8 @@ class HealthMixin(GarminBase):
     def _nap_payload(self, nap_start: datetime, nap_end: datetime) -> dict[str, Any]:
         """Validate a nap and return the body the web app sends for it."""
         start, end = _require_window(nap_start, nap_end, "nap_start", "nap_end")
+        _require_whole_seconds(start, "nap_start")
+        _require_whole_seconds(end, "nap_end")
         if not _MIN_NAP <= end - start <= _MAX_NAP:
             raise ValueError("a nap must last from 5 minutes to 3 hours")
         tz = self._user_tzinfo()
@@ -1294,8 +1310,8 @@ class HealthMixin(GarminBase):
         """Add a nap.
 
         POST /sleep-service/sleep/nap, the web app's "Add nap".
-        ``nap_start`` and ``nap_end`` are timezone-aware datetimes 5 minutes
-        to 3 hours apart. Garmin only takes a nap that ends today in your
+        ``nap_start`` and ``nap_end`` are timezone-aware datetimes in whole
+        seconds, 5 minutes to 3 hours apart. Garmin only takes a nap that ends today in your
         profile's timezone and refuses one that overlaps another nap (400).
         Returns the nap Garmin saved; :meth:`get_naps` lists it.
         """

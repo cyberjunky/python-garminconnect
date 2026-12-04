@@ -971,6 +971,10 @@ def test_add_nap_sends_gmt_times_and_minute_offsets(writer, monkeypatch):
             datetime(2026, 1, 15, 14, 0, tzinfo=CET),
         ),  # reversed
         ("2026-01-15T14:00:00+01:00", datetime(2026, 1, 15, 14, 45, tzinfo=CET)),
+        (
+            datetime(2026, 1, 15, 14, 0, 0, 900000, tzinfo=CET),
+            datetime(2026, 1, 15, 14, 45, tzinfo=CET),
+        ),  # Garmin keeps nap times to the second
     ],
 )
 def test_add_nap_rejects_bad_times_without_request(writer, start, end):
@@ -1077,7 +1081,13 @@ def test_delete_nap(writer):
     )
     g.delete_nap("2026-01-15", datetime(2026, 1, 15, 14, 0, tzinfo=CET))
     assert calls[-1][1].endswith("/1768482000000")
-    for bad in ("13:00", "2026-01-15 13:00", None, 1768482000000):
+    for bad in (
+        "13:00",
+        "2026-01-15 13:00",
+        None,
+        1768482000000,
+        datetime(2026, 1, 15, 14, 0, 0, 900000, tzinfo=CET),
+    ):
         with pytest.raises(ValueError):
             g.delete_nap("2026-01-15", bad)
     with pytest.raises(ValueError):
