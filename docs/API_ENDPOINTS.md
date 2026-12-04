@@ -116,12 +116,12 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `set_sleep_note(cdate, note)` / `delete_sleep_note(cdate)` | `PUT`/`DELETE /sleep-service/sleep/dailySleep/{date}/note` `{"userNote"}` | `PUT` echoes the body, `DELETE` answers 204. `GET` on this path answers 405; read the note from `dailySleepDTO.userNote` of `get_sleep_data`/`get_daily_sleep`. | yes |
 | `get_naps(cdate=None, include_overlaps=True)` | `GET /sleep-service/sleep/naps/{date}?includeOverlaps` | | yes (empty) |
 | `add_nap(nap_start, nap_end)` | `POST /sleep-service/sleep/nap` | Body as the web app sends it: `napStartTimestampGMT`/`napEndTimestampGMT` (`YYYY-MM-DDTHH:MM:SS.0` in GMT), `napStartTimeOffset`/`napEndTimeOffset` in minutes from GMT to the profile's local time, `napTimeSec`, `calendarDate`, `userProfilePK`, `napSource` 2. Garmin answers 400 for a nap that does not end today in the profile's timezone, lasts under 5 minutes or over 3 hours, or overlaps another nap. Echoes the saved nap. | yes |
-| `update_nap(cdate, current_start, nap_start, nap_end)` | `GET /sleep-service/sleep/naps/{date}`, then `PUT /sleep-service/sleep/nap/{date}/{oldStartMs}/{oldEndMs}` | The nap is found by its start and sent back with the new times. Answers 204. | yes |
+| `update_nap(cdate, current_start, nap_start, nap_end)` | `GET /sleep-service/sleep/naps/{date}`, then `PUT /sleep-service/sleep/nap/{date}/{oldStartMs}/{oldEndMs}` | The nap is found by its start; the PUT carries the `add_nap` body with the new times (and the nap's `deviceId`), as the web app sends. Answers 204. | yes |
 | `delete_nap(cdate, nap_start)` | `DELETE /sleep-service/sleep/nap/{date}/{napStartMs}` | Answers 204. | yes |
 | `get_sleep_stats_weekly(end=None, weeks=52)` | `GET /sleep-service/stats/sleep/weekly/{end}/{weeks}` | | yes |
 | `get_sleep_stats_overall(start, end)` | `GET /sleep-service/stats/sleep/overall/{start}/{end}` | | yes |
-| `get_sleep_scores_daily(start, end)` | `GET /sleep-service/stats/daily/sleep/score/{start}/{end}` | Days without a scored night are left out. | yes (empty) |
-| `get_sleep_scores_weekly(end=None, weeks=4)` | `GET /sleep-service/stats/weekly/sleep/score/{end}/{weeks}` | Weeks without a scored night are left out. | yes (empty) |
+| `get_sleep_scores_daily(start, end)` | `GET /sleep-service/stats/daily/sleep/score/{start}/{end}` | Garmin answers 400 for dates more than 85 days apart, so longer ranges are read in 84-day pieces. Days without a scored night are left out. | yes (empty) |
+| `get_sleep_scores_weekly(end=None, weeks=52)` | `GET /sleep-service/stats/weekly/sleep/score/{end}/{weeks}` | `weeks` is 1 to 52; Garmin answers 400 above that. Weeks without a scored night are left out. | yes (empty) |
 
 ## Health Snapshot (`wellnessactivity-service`)
 

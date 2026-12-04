@@ -233,7 +233,7 @@ python3 ./demo.py      # comprehensive demo (288 API methods)
 | `get_sleep_daily(start, end)` | Fetch daily sleep summaries for 'start' and 'end' format 'YYYY-MM-DD'. |
 | `get_sleep_data(cdate)` | Return sleep data for 'cdate' format 'YYYY-MM-DD'. |
 | `get_sleep_scores_daily(start, end)` | Return the sleep score of each day from `start` to `end`. |
-| `get_sleep_scores_weekly(end=None, weeks=4)` | Return the average sleep score of each of `weeks` weeks up to `end`. |
+| `get_sleep_scores_weekly(end=None, weeks=52)` | Return the average sleep score of each of `weeks` weeks up to `end`. |
 | `get_sleep_stats_overall(start, end)` | Return overall sleep statistics (averages) for a date range. |
 | `get_sleep_stats_weekly(end=None, weeks=52)` | Return weekly sleep statistics (`overallStats` + per-week values). |
 | `get_spo2_data(cdate)` | Return available SpO2 data 'cdate' format 'YYYY-MM-DD'. |

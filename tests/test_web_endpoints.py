@@ -890,6 +890,37 @@ def test_create_sleep_window_posts_the_web_app_body(writer, monkeypatch):
     assert out == {"id": 1768429800000}
 
 
+def test_sleep_window_takes_the_wake_day_from_sleep_end(writer, monkeypatch):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: {"id": 7})
+    # A night in Tokyo ending 07:00 on the 15th is the 15th there, though it
+    # is still the 14th in Amsterdam, the profile's timezone.
+    jst = timezone(timedelta(hours=9))
+    g.set_sleep_window(
+        "2026-01-15",
+        datetime(2026, 1, 14, 23, 0, tzinfo=jst),
+        datetime(2026, 1, 15, 7, 0, tzinfo=jst),
+    )
+    assert calls[-1][1] == "/sleep-service/sleep/dailySleep/7"
+
+
+@pytest.mark.parametrize("answer", [None, [], "x"])
+def test_create_sleep_window_sends_nothing_on_an_unexpected_read(
+    writer, monkeypatch, answer
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: answer)
+    with pytest.raises(GarminConnectConnectionError):
+        g.create_sleep_window(
+            "2026-01-15",
+            datetime(2026, 1, 14, 23, 30, tzinfo=CET),
+            datetime(2026, 1, 15, 7, 0, tzinfo=CET),
+        )
+    assert calls == []
+
+
 def test_create_sleep_window_refuses_a_day_with_sleep(writer, monkeypatch):
     g, calls = writer
     monkeypatch.setattr(g, "connectapi", lambda path, **kw: {"id": 1768429800000})
@@ -994,11 +1025,34 @@ def test_update_nap_reads_the_nap_and_puts_new_times(
         # the nap's old start and end, 13:00 and 13:30 GMT
         "/sleep-service/sleep/nap/2026-01-15/1768482000000/1768483800000",
     )
-    assert calls[-1][2]["json"] == NAP | {
+    # The web app sends a fresh body, not the record it read.
+    assert calls[-1][2]["json"] == {
+        "calendarDate": "2026-01-15",
+        "userProfilePK": 4242,
         "napTimeSec": 2400,
         "napStartTimestampGMT": "2026-01-15T14:00:00.0",
         "napEndTimestampGMT": "2026-01-15T14:40:00.0",
+        "napStartTimeOffset": 60,
+        "napEndTimeOffset": 60,
+        "napSource": 2,
     }
+
+
+def test_update_nap_keeps_the_device_and_needs_an_end(writer, monkeypatch):
+    g, calls = writer
+    nap = NAP | {"deviceId": 3300001}
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: [dict(nap)])
+    new = (
+        datetime(2026, 1, 15, 15, 0, tzinfo=CET),
+        datetime(2026, 1, 15, 15, 40, tzinfo=CET),
+    )
+    g.update_nap("2026-01-15", "2026-01-15T13:00:00", *new)
+    assert calls[-1][2]["json"]["deviceId"] == 3300001
+    calls.clear()
+    nap = NAP | {"napEndTimestampGMT": None}
+    with pytest.raises(ValueError, match="no end time"):
+        g.update_nap("2026-01-15", "2026-01-15T13:00:00", *new)
+    assert calls == []
 
 
 def test_update_nap_raises_when_no_nap_starts_there(writer, monkeypatch):
@@ -1041,13 +1095,37 @@ def test_sleep_scores(monkeypatch):
     g.get_sleep_scores_weekly("2026-01-10", 12)
     assert seen == [
         "/sleep-service/stats/daily/sleep/score/2026-01-01/2026-01-15",
-        "/sleep-service/stats/weekly/sleep/score/2026-01-15/4",
+        "/sleep-service/stats/weekly/sleep/score/2026-01-15/52",
         "/sleep-service/stats/weekly/sleep/score/2026-01-10/12",
     ]
     for bad in (
         lambda: g.get_sleep_scores_daily("2026-01-15", "2026-01-01"),
         lambda: g.get_sleep_scores_weekly("2026-01-10", 0),
+        lambda: g.get_sleep_scores_weekly("2026-01-10", 53),
     ):
         with pytest.raises(ValueError):
             bad()
     assert len(seen) == 3
+
+
+def test_sleep_scores_daily_reads_long_ranges_in_pieces(monkeypatch):
+    g = Garmin()
+    seen = []
+
+    def fake(path, **kw):
+        seen.append(path.rsplit("/score/", 1)[1])
+        return [{"calendarDate": path[-10:]}]
+
+    monkeypatch.setattr(g, "connectapi", fake)
+    out = g.get_sleep_scores_daily("2026-01-01", "2026-06-30")
+    # Garmin refuses dates more than 85 days apart.
+    assert seen == [
+        "2026-01-01/2026-03-26",
+        "2026-03-27/2026-06-19",
+        "2026-06-20/2026-06-30",
+    ]
+    assert [r["calendarDate"] for r in out] == [
+        "2026-03-26",
+        "2026-06-19",
+        "2026-06-30",
+    ]

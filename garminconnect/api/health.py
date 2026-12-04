@@ -32,6 +32,10 @@ _MIN_NAP = timedelta(minutes=5)
 _MAX_NAP = timedelta(hours=3)
 # Nap times as get_naps() returns them, read as GMT.
 _NAP_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S"
+# Garmin answers 400 for a daily sleep score range over 85 days apart and for
+# more than 52 weeks of weekly scores.
+_SLEEP_SCORE_CHUNK_DAYS = 84
+_MAX_SLEEP_SCORE_WEEKS = 52
 
 
 def _require_aware(value: Any, name: str) -> datetime:
@@ -66,11 +70,12 @@ def _epoch_ms(dt: datetime) -> int:
     return (dt - _EPOCH_UTC) // timedelta(milliseconds=1)
 
 
-def _nap_start_ms(value: Any, name: str) -> int:
-    """Return a nap's start as epoch ms.
+def _nap_ms(value: Any, name: str) -> int:
+    """Return a nap time as epoch ms.
 
-    Accepts a timezone-aware datetime or the ``napStartTimestampGMT`` string
-    from :meth:`HealthMixin.get_naps`, which is GMT without an offset.
+    Accepts a timezone-aware datetime or a ``napStartTimestampGMT`` /
+    ``napEndTimestampGMT`` string from :meth:`HealthMixin.get_naps`, which is
+    GMT without an offset.
     """
     if isinstance(value, str):
         text = value.strip()
@@ -1106,9 +1111,10 @@ class HealthMixin(GarminBase):
         start, end = _require_window(sleep_start, sleep_end, "sleep_start", "sleep_end")
         if end - start >= _MAX_SLEEP_WINDOW:
             raise ValueError("a sleep window must be shorter than 24 hours")
-        # Garmin files a night under the day you wake up, in the timezone of
-        # your Garmin profile.
-        wake_day = end.astimezone(self._user_tzinfo()).date().isoformat()
+        # Garmin files a night under the day you woke up where you were, so
+        # use sleep_end's own timezone: the profile's timezone would misplace
+        # a night slept while travelling.
+        wake_day = sleep_end.date().isoformat()
         if wake_day != cdate:
             raise ValueError(
                 f"cdate must be the day you wake up ({wake_day}), got: {cdate}"
@@ -1120,8 +1126,9 @@ class HealthMixin(GarminBase):
     ) -> dict[str, Any]:
         """Change when the night recorded for a day started and ended.
 
-        ``cdate`` is the sleep's calendar date: the day you woke up, in the
-        timezone of your Garmin profile, as in :meth:`get_daily_sleep`.
+        ``cdate`` is the sleep's calendar date: the day you woke up, as in
+        :meth:`get_daily_sleep`; it must match the date of ``sleep_end`` in
+        that datetime's own timezone.
         ``sleep_start`` and ``sleep_end`` must be timezone-aware datetimes
         less than 24 hours apart. Garmin shows the times in your profile's
         timezone, whatever timezone the datetimes carry. URL and method are
@@ -1192,7 +1199,13 @@ class HealthMixin(GarminBase):
         url = f"{self.garmin_connect_sleep_service_url}/sleep/dailySleep"
         params = {"date": cdate}
         current = self.connectapi(url, params=params)
-        if isinstance(current, dict) and current.get("id"):
+        if not isinstance(current, dict):
+            # Without a readable record the day may still have a night that
+            # the POST would replace, so do not send it.
+            raise GarminConnectConnectionError(
+                f"Unexpected answer reading the sleep of {cdate}; nothing was sent"
+            )
+        if current.get("id"):
             raise ValueError(
                 f"{cdate} already has sleep; use set_sleep_window() to change it"
             )
@@ -1252,9 +1265,7 @@ class HealthMixin(GarminBase):
         logger.debug("Requesting naps")
         return self.connectapi(url, params=params)
 
-    def _nap_payload(
-        self, nap_start: datetime, nap_end: datetime, base: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    def _nap_payload(self, nap_start: datetime, nap_end: datetime) -> dict[str, Any]:
         """Validate a nap and return the body the web app sends for it."""
         start, end = _require_window(nap_start, nap_end, "nap_start", "nap_end")
         if not _MIN_NAP <= end - start <= _MAX_NAP:
@@ -1266,7 +1277,6 @@ class HealthMixin(GarminBase):
             return int(offset.total_seconds() // 60)
 
         return {
-            **(base or {}),
             # Garmin files a nap under its day in the profile's timezone.
             "calendarDate": end.astimezone(tz).date().isoformat(),
             "userProfilePK": self._require_profile_id(),
@@ -1277,6 +1287,7 @@ class HealthMixin(GarminBase):
             # sends them (it shows a nap at GMT + offset * 60 000 ms).
             "napStartTimeOffset": offset_minutes(start),
             "napEndTimeOffset": offset_minutes(end),
+            "napSource": 2,  # entered by hand, as the web app sends
         }
 
     def add_nap(self, nap_start: datetime, nap_end: datetime) -> dict[str, Any]:
@@ -1289,17 +1300,16 @@ class HealthMixin(GarminBase):
         Returns the nap Garmin saved; :meth:`get_naps` lists it.
         """
         payload = self._nap_payload(nap_start, nap_end)
-        payload["napSource"] = 2  # entered by hand, as the web app sends
         url = f"{self.garmin_connect_sleep_service_url}/sleep/nap"
         logger.debug("Adding nap for %s", payload["calendarDate"])
         return self._json_or_none(self.client.post("connectapi", url, json=payload))
 
     def _find_nap(self, cdate: str, nap_start: datetime | str) -> dict[str, Any]:
         """Return the nap on ``cdate`` that starts at ``nap_start``."""
-        start_ms = _nap_start_ms(nap_start, "nap_start")
+        start_ms = _nap_ms(nap_start, "nap_start")
         for nap in self.get_naps(cdate) or []:
             stamp = nap.get("napStartTimestampGMT") if isinstance(nap, dict) else None
-            if stamp and _nap_start_ms(stamp, "napStartTimestampGMT") == start_ms:
+            if stamp and _nap_ms(stamp, "napStartTimestampGMT") == start_ms:
                 return dict(nap)
         raise ValueError(f"no nap on {cdate} starts at {nap_start}")
 
@@ -1314,19 +1324,23 @@ class HealthMixin(GarminBase):
 
         ``current_start`` picks the nap on ``cdate``: a timezone-aware
         datetime or the ``napStartTimestampGMT`` string from
-        :meth:`get_naps`. The nap is read with :meth:`get_naps`, then sent
-        back with the new times by PUT
-        /sleep-service/sleep/nap/{date}/{oldStartMs}/{oldEndMs}, as the web
-        app's "Edit nap" does. The new times follow the rules of
-        :meth:`add_nap`. Garmin answers 204, so this returns None; read the
+        :meth:`get_naps`. The nap is read with :meth:`get_naps` for its end
+        time and device, then PUT
+        /sleep-service/sleep/nap/{date}/{oldStartMs}/{oldEndMs} sends the
+        body of :meth:`add_nap` with the new times, as the web app's
+        "Edit nap" does. The new times follow the rules of :meth:`add_nap`. Garmin answers 204, so this returns None; read the
         nap back with :meth:`get_naps`. Raises ``ValueError`` when no nap on
         ``cdate`` starts at ``current_start``.
         """
         cdate = _validate_date_format(cdate, "cdate")
         current = self._find_nap(cdate, current_start)
-        old_start = _nap_start_ms(current["napStartTimestampGMT"], "nap start")
-        old_end = _nap_start_ms(current.get("napEndTimestampGMT"), "nap end")
-        payload = self._nap_payload(nap_start, nap_end, base=current)
+        old_start = _nap_ms(current["napStartTimestampGMT"], "napStartTimestampGMT")
+        if not current.get("napEndTimestampGMT"):
+            raise ValueError(f"the nap on {cdate} has no end time in Garmin's answer")
+        old_end = _nap_ms(current["napEndTimestampGMT"], "napEndTimestampGMT")
+        payload = self._nap_payload(nap_start, nap_end)
+        if current.get("deviceId") is not None:
+            payload["deviceId"] = current["deviceId"]
         url = (
             f"{self.garmin_connect_sleep_service_url}/sleep/nap/"
             f"{cdate}/{old_start}/{old_end}"
@@ -1343,7 +1357,7 @@ class HealthMixin(GarminBase):
         204, so this returns None.
         """
         cdate = _validate_date_format(cdate, "cdate")
-        start_ms = _nap_start_ms(nap_start, "nap_start")
+        start_ms = _nap_ms(nap_start, "nap_start")
         url = f"{self.garmin_connect_sleep_service_url}/sleep/nap/{cdate}/{start_ms}"
         logger.debug("Deleting nap on %s", cdate)
         return self._json_or_none(self.client.delete("connectapi", url))
@@ -1378,28 +1392,39 @@ class HealthMixin(GarminBase):
     def get_sleep_scores_daily(self, start: str, end: str) -> list[dict[str, Any]]:
         """Return the sleep score of each day from ``start`` to ``end``.
 
-        GET /sleep-service/stats/daily/sleep/score/{start}/{end}. Days
-        without a scored night are left out, so the list is empty for a
-        range with no sleep from a watch.
+        GET /sleep-service/stats/daily/sleep/score/{start}/{end}. Garmin
+        refuses dates more than 85 days apart, so a longer range is read in
+        84-day pieces and joined. Days without a scored night are left out,
+        so the list is empty for a range with no sleep from a watch.
         """
         start, end = _validate_date_range(start, end)
-        url = (
-            f"{self.garmin_connect_sleep_service_url}/stats/daily/sleep/score/"
-            f"{start}/{end}"
-        )
-        logger.debug("Requesting daily sleep scores")
-        return self.connectapi(url)
+        first = datetime.strptime(start, DATE_FORMAT_STR).date()
+        last = datetime.strptime(end, DATE_FORMAT_STR).date()
+        results: list[dict[str, Any]] = []
+        while first <= last:
+            chunk_end = min(first + timedelta(days=_SLEEP_SCORE_CHUNK_DAYS), last)
+            url = (
+                f"{self.garmin_connect_sleep_service_url}/stats/daily/sleep/score/"
+                f"{first.isoformat()}/{chunk_end.isoformat()}"
+            )
+            logger.debug("Requesting daily sleep scores")
+            results.extend(self.connectapi(url) or [])
+            first = chunk_end + timedelta(days=1)
+        return results
 
     def get_sleep_scores_weekly(
-        self, end: str | None = None, weeks: int = 4
+        self, end: str | None = None, weeks: int = 52
     ) -> list[dict[str, Any]]:
         """Return the average sleep score of each of ``weeks`` weeks up to ``end``.
 
         GET /sleep-service/stats/weekly/sleep/score/{end}/{weeks}. ``end``
-        defaults to today. Weeks without a scored night are left out.
+        defaults to today; ``weeks`` is 1 to 52, the most Garmin accepts.
+        Weeks without a scored night are left out.
         """
         end = self._date_or_today(end, "end")
         weeks = _validate_positive_integer(weeks, "weeks")
+        if weeks > _MAX_SLEEP_SCORE_WEEKS:
+            raise ValueError(f"weeks must be at most {_MAX_SLEEP_SCORE_WEEKS}")
         url = (
             f"{self.garmin_connect_sleep_service_url}/stats/weekly/sleep/score/"
             f"{end}/{weeks}"
