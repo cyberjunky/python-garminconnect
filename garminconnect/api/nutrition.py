@@ -83,6 +83,7 @@ CUSTOM_FOOD_NUTRIENTS = frozenset(
 NUTRITION_IMAGE_TYPES = {
     "custom_food": "NUTRITION_CUSTOM_FOOD",
     "custom_meal": "NUTRITION_CUSTOM_MEAL",
+    "recipe": "NUTRITION_RECIPE",
 }
 VALID_ACTIVITY_LEVELS = frozenset(
     {
@@ -1856,13 +1857,13 @@ class NutritionMixin(GarminBase):
     def upload_nutrition_image(
         self, item_type: str, item_id: int | str, image_path: str | Path
     ) -> Any:
-        """Add a photo (JPEG or PNG) to a custom food or custom meal.
+        """Add a photo (JPEG or PNG) to a custom food, custom meal or recipe.
 
         POST /nutrition-service/food/upload-image/{type}/{id} with the photo
         as multipart field ``file``, as the web app sends it. ``item_type`` is
         a key of ``NUTRITION_IMAGE_TYPES``; ``item_id`` is the food's
-        ``foodId`` or the meal's ``customMealId``. Returns Garmin's answer,
-        with the photo's ``mediaUuid``.
+        ``foodId``, the meal's ``customMealId`` or the recipe's ``foodId``.
+        Returns Garmin's answer, with the photo's ``mediaUuid``.
         """
         url = self._nutrition_image_url(item_type, item_id)
         name, data, content_type = _read_image(image_path)
@@ -1875,10 +1876,305 @@ class NutritionMixin(GarminBase):
         return self._created(resp, what, where, ("mediaUuid",), _food_id)
 
     def delete_nutrition_image(self, item_type: str, item_id: int | str) -> Any:
-        """Remove the photo of a custom food or custom meal.
+        """Remove the photo of a custom food, custom meal or recipe.
 
         DELETE /nutrition-service/food/upload-image/{type}/{id}.
         """
         url = self._nutrition_image_url(item_type, item_id)
         logger.debug("Deleting a nutrition photo")
+        return self._json_or_none(self.client.delete("connectapi", url))
+
+    # --- recipes -----------------------------------------------------------
+
+    def get_recipes(
+        self, query: str | None = None, start: int = 0, limit: int = 20
+    ) -> dict[str, Any]:
+        """List your recipes (``recipes``), optionally filtered by name.
+
+        GET /nutrition-service/recipes?searchExpression&start&limit.
+        """
+        start, limit = _page(start, limit)
+        params: dict[str, Any] = {"start": start, "limit": limit}
+        if query is not None:
+            params["searchExpression"] = _query_text(query, "query")
+        url = f"{self.garmin_connect_nutrition_url}/recipes"
+        logger.debug("Requesting recipes")
+        return self.connectapi(url, params=params)
+
+    def get_recipe(self, food_id: str) -> Any:
+        """Return one recipe with its ingredients.
+
+        GET /nutrition-service/recipes/{foodId}?includeInactive=true, as the
+        apps read it. Recipes are addressed by their ``foodId`` (a UUID), not
+        their numeric ``recipeId``.
+        """
+        url = (
+            f"{self.garmin_connect_nutrition_url}/recipes/"
+            f"{_food_id(food_id, 'food_id')}"
+        )
+        logger.debug("Requesting a recipe")
+        return self.connectapi(url, params={"includeInactive": "true"})
+
+    def _ingredients(
+        self,
+        foods: list[dict[str, Any]],
+        locale: dict[str, str],
+        existing: dict[tuple[str, str], dict[str, Any]] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Build the ingredient list; the same food and serving twice are merged.
+
+        Garmin rejects a recipe that lists one food with the same serving
+        twice, so their servings are added up into one entry. Sources given
+        for more than one of them must agree; one given for any of them
+        applies to the entry. An ingredient already in the recipe
+        (``existing``) keeps its own source and locale unless a source is given.
+        """
+        if not isinstance(foods, list) or not foods:
+            raise ValueError("ingredients must be a non-empty list")
+        existing = existing or {}
+        items: dict[tuple[str, str], dict[str, Any]] = {}
+        # The sources callers gave explicitly, per food and serving.
+        given_sources: dict[tuple[str, str], str] = {}
+        for food in foods:
+            if not isinstance(food, dict):
+                raise ValueError(
+                    "each ingredient must be a dict with food_id and serving_id"
+                )
+            key = (
+                _food_id(food.get("food_id"), "food_id"),
+                _food_id(food.get("serving_id"), "serving_id"),
+            )
+            qty = _amount(food.get("servings", 1.0), "servings", allow_zero=False)
+            known = existing.get(key)
+            where = locale
+            default_source = "FATSECRET"
+            if known is not None:
+                where = {
+                    "regionCode": known.get("regionCode") or locale["regionCode"],
+                    "languageCode": known.get("languageCode") or locale["languageCode"],
+                }
+                default_source = known.get("foodSource") or default_source
+            # None means "not given"; any other value, "" included, is checked.
+            given = food.get("source")
+            source = _validate_choice(
+                str(default_source if given is None else given).strip().upper(),
+                VALID_FOOD_SOURCES,
+                "source",
+            )
+            if given is not None and given_sources.setdefault(key, source) != source:
+                raise ValueError(
+                    f"ingredient {key[0]} with serving {key[1]} is given "
+                    "with different sources"
+                )
+            if key in items:
+                # Only an entry that gave no source differs from it, and the
+                # given source wins whichever entry came first.
+                if given is not None:
+                    items[key]["foodSource"] = source
+                items[key]["servingQty"] = _amount(
+                    items[key]["servingQty"] + qty, "servings", allow_zero=False
+                )
+                continue
+            items[key] = {
+                "foodId": key[0],
+                "servingId": key[1],
+                "servingQty": qty,
+                "foodSource": source,
+                **where,
+                "deleteIngredient": False,
+            }
+        return list(items.values())
+
+    def create_recipe(
+        self,
+        name: str,
+        servings: float,
+        ingredients: list[dict[str, Any]],
+        serving_unit: str = "SERVING",
+        brand_name: str | None = None,
+        notes: str | None = None,
+        region_code: str | None = None,
+        language_code: str | None = None,
+    ) -> Any:
+        """Create a recipe from foods in Garmin's database or your custom foods.
+
+        POST /nutrition-service/recipes. ``servings`` is how many servings the
+        recipe makes and ``serving_unit`` what one serving is called
+        (``"SERVING"`` as in the web app, or a unit such as ``"G"``);
+        ``ingredients`` takes the same dicts as
+        :meth:`create_custom_meal` (``food_id``, ``serving_id``, ``servings``,
+        ``source``). Returns the recipe, with its ``foodId``; remove it with
+        :meth:`delete_recipe`.
+        """
+        # The plain fields are checked before the locale lookup, which may
+        # send a request.
+        fields: dict[str, Any] = {
+            "recipeName": _name(name, "name"),
+            "yield": _amount(servings, "servings", allow_zero=False),
+            "servingUnit": _name(serving_unit, "serving_unit", 50),
+        }
+        if brand_name is not None:
+            fields["brandName"] = _name(brand_name, "brand_name")
+        if notes is not None:
+            fields["notes"] = _name(notes, "notes", 2000)
+        locale = self._nutrition_locale(region_code, language_code)
+        body: dict[str, Any] = {
+            **fields,
+            **locale,
+            "ingredients": self._ingredients(ingredients, locale),
+        }
+        url = f"{self.garmin_connect_nutrition_url}/recipes"
+        logger.debug("Creating a recipe")
+        what, where = "the new recipe", "your recipes"
+        with _sending(what, where):
+            resp = self.client.post("connectapi", url, json=body)
+        # get_recipe and delete_recipe take the recipe's foodId.
+        return self._created(resp, what, where, ("foodId",), _food_id)
+
+    def update_recipe(
+        self,
+        food_id: str,
+        name: str | None = None,
+        servings: float | None = None,
+        ingredients: list[dict[str, Any]] | None = None,
+        serving_unit: str | None = None,
+        brand_name: str | None = None,
+        notes: str | None = None,
+    ) -> Any:
+        """Change a recipe's name, servings, details or ingredients.
+
+        ``food_id`` is the recipe's ``foodId``. Reads the recipe with
+        :meth:`get_recipe` and sends PATCH
+        /nutrition-service/recipes/{foodId} with every field, as the apps do.
+        ``ingredients`` replaces the list: ingredients you list keep or get
+        their new amount, and the others are sent with
+        ``deleteIngredient: true``. ``brand_name=""`` removes the brand and
+        ``notes=""`` the notes.
+
+        If the write gets no answer (a timeout or a 5xx), it may still land,
+        so recipe edits in this process are refused for five minutes after
+        it: they would send back fields read before it and undo it.
+        """
+        rid = _food_id(food_id, "food_id")
+        if all(
+            v is None
+            for v in (name, servings, ingredients, serving_unit, brand_name, notes)
+        ):
+            raise ValueError("nothing to change")
+        # Check the plain fields before reading the recipe.
+        new_name = None if name is None else _name(name, "name")
+        new_yield = (
+            None
+            if servings is None
+            else _amount(servings, "servings", allow_zero=False)
+        )
+        new_unit = (
+            None if serving_unit is None else _name(serving_unit, "serving_unit", 50)
+        )
+        # "" removes the brand or notes; anything else must be valid text.
+        new_brand = (
+            None if brand_name in (None, "") else _name(brand_name, "brand_name")
+        )
+        new_notes = None if notes in (None, "") else _name(notes, "notes", 2000)
+        with _EDIT_LOCK:
+            _check_settled("recipe")
+            recipe = self.get_recipe(rid)
+            if not isinstance(recipe, dict) or not recipe.get("recipeId"):
+                raise ValueError(f"no recipe with foodId {rid}")
+            meta = recipe.get("foodMetaData") or {}
+            content = recipe.get("nutritionContent") or {}
+            region = recipe.get("regionCode") or meta.get("regionCode")
+            language = recipe.get("languageCode") or meta.get("languageCode")
+            # Keep what the recipe has; only a missing field comes from settings.
+            locale = self._nutrition_locale(region or None, language or None)
+            old = []
+            for item in recipe.get("ingredients") or []:
+                if item.get("isInactive") or item.get("deleteIngredient"):
+                    # The read includes inactive entries; one an earlier edit
+                    # removed stays out rather than being sent back as kept.
+                    continue
+                item_meta = item.get("foodMetaData") or {}
+                item_content = (
+                    item.get("selectedNutritionContent")
+                    or item.get("nutritionContent")
+                    or {}
+                )
+                old_food = item.get("foodId") or item_meta.get("foodId")
+                old_serving = item.get("servingId") or item_content.get("servingId")
+                if not old_food or not old_serving:
+                    raise ValueError(
+                        f"recipe {rid} has an ingredient without a food or serving id"
+                    )
+                old.append(
+                    {
+                        "foodId": old_food,
+                        "servingId": old_serving,
+                        "servingQty": item.get("servingQty") or 1,
+                        "foodSource": item.get("foodSource") or item_meta.get("source"),
+                        "regionCode": item.get("regionCode")
+                        or item_meta.get("regionCode")
+                        or locale["regionCode"],
+                        "languageCode": item.get("languageCode")
+                        or item_meta.get("languageCode")
+                        or locale["languageCode"],
+                        "deleteIngredient": False,
+                    }
+                )
+            if ingredients is not None:
+                # Garmin rejects two entries with the same food and serving, so a
+                # kept ingredient is sent once with its new amount and only the
+                # ones no longer listed are marked for deletion.
+                existing = {(str(i["foodId"]), str(i["servingId"])): i for i in old}
+                new = self._ingredients(ingredients, locale, existing)
+                wanted = {(i["foodId"], i["servingId"]) for i in new}
+                removed = [
+                    {**i, "deleteIngredient": True}
+                    for i in old
+                    if (str(i["foodId"]), str(i["servingId"])) not in wanted
+                ]
+                old = new + removed
+            body: dict[str, Any] = {
+                "recipeId": recipe["recipeId"],
+                "foodId": rid,
+                "recipeName": (
+                    new_name
+                    if name is not None
+                    else recipe.get("recipeName") or meta.get("foodName")
+                ),
+                "yield": new_yield if servings is not None else recipe.get("yield"),
+                "servingUnit": (
+                    new_unit
+                    if serving_unit is not None
+                    else recipe.get("servingUnit") or content.get("servingUnit")
+                ),
+                "brandName": (
+                    new_brand
+                    if brand_name is not None
+                    else (
+                        recipe["brandName"]
+                        if "brandName" in recipe
+                        else meta.get("brandName")
+                    )
+                ),
+                "notes": new_notes if notes is not None else recipe.get("notes"),
+                **locale,
+                "ingredients": old,
+            }
+            url = f"{self.garmin_connect_nutrition_url}/recipes/{rid}"
+            what, where = "the recipe edit", "the recipe"
+            logger.debug("Updating a recipe")
+            with _sending(what, where, hold="recipe"):
+                resp = self.client.patch("connectapi", url, json=body)
+            return self._accepted(resp, what, where)
+
+    def delete_recipe(self, food_id: str) -> Any:
+        """Delete a recipe by its ``foodId``.
+
+        DELETE /nutrition-service/recipes/{foodId}.
+        """
+        url = (
+            f"{self.garmin_connect_nutrition_url}/recipes/"
+            f"{_food_id(food_id, 'food_id')}"
+        )
+        logger.debug("Deleting a recipe")
         return self._json_or_none(self.client.delete("connectapi", url))

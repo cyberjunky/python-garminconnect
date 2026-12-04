@@ -1223,12 +1223,32 @@ menu_categories = {
                 "key": "set_custom_meal_favorite",
             },
             "B": {
-                "desc": "Add a photo to a custom food or meal (interactive)",
+                "desc": "Add a photo to a custom food, meal or recipe (interactive)",
                 "key": "upload_nutrition_image",
             },
             "C": {
-                "desc": "Remove the photo of a custom food or meal (interactive)",
+                "desc": "Remove the photo of a custom food, meal or recipe (interactive)",
                 "key": "delete_nutrition_image",
+            },
+            "D": {
+                "desc": "Recipes",
+                "key": "get_recipes",
+            },
+            "E": {
+                "desc": "One recipe (interactive)",
+                "key": "get_recipe",
+            },
+            "F": {
+                "desc": "Create a recipe from a food search (interactive)",
+                "key": "create_recipe",
+            },
+            "G": {
+                "desc": "Rename a recipe (interactive)",
+                "key": "update_recipe",
+            },
+            "H": {
+                "desc": "Delete a recipe (interactive)",
+                "key": "delete_recipe",
             },
         },
     },
@@ -6059,19 +6079,22 @@ def set_custom_meal_favorite_data(api: Garmin) -> None:
 
 
 def _pick_photo_item(api: Garmin) -> tuple[str, str] | None:
-    kind = input("Custom food or meal? (f/m): ").strip().lower()
+    kind = input("Custom food, custom meal or recipe? (f/m/r): ").strip().lower()
     if kind == "f":
         food = _pick_custom_food(api)
         return ("custom_food", food["foodMetaData"]["foodId"]) if food else None
     if kind == "m":
         meal = _pick_custom_meal(api)
         return ("custom_meal", str(meal["customMealId"])) if meal else None
+    if kind == "r":
+        recipe = _pick_recipe(api)
+        return ("recipe", recipe["foodId"]) if recipe else None
     print("Cancelled")
     return None
 
 
 def upload_nutrition_image_data(api: Garmin) -> None:
-    """Add a photo to a custom food or custom meal."""
+    """Add a photo to a custom food, custom meal or recipe."""
     try:
         item = _pick_photo_item(api)
         if not item:
@@ -6084,13 +6107,82 @@ def upload_nutrition_image_data(api: Garmin) -> None:
 
 
 def delete_nutrition_image_data(api: Garmin) -> None:
-    """Remove the photo of a custom food or custom meal."""
+    """Remove the photo of a custom food, custom meal or recipe."""
     try:
         item = _pick_photo_item(api)
         if item:
             _run(api, "delete_nutrition_image", *item)
     except Exception as e:
         print(f"❌ Error removing photo: {e}")
+
+
+def _pick_recipe(api: Garmin) -> dict | None:
+    recipes = _all_pages(api.get_recipes, "recipes", "hasMore")
+    return _pick(
+        recipes,
+        "recipe",
+        lambda r: (
+            f"{r.get('recipeName')} ({r.get('yield')} servings, id {r.get('foodId')})"
+        ),
+    )
+
+
+def get_recipe_data(api: Garmin) -> None:
+    """Show one recipe with its ingredients."""
+    try:
+        recipe = _pick_recipe(api)
+        if recipe:
+            _run(api, "get_recipe", recipe["foodId"])
+    except Exception as e:
+        print(f"❌ Error getting recipe: {e}")
+
+
+def create_recipe_data(api: Garmin) -> None:
+    """Create a recipe with one ingredient from a food search."""
+    try:
+        picked = _pick_food_serving(api)
+        if not picked:
+            return
+        meta, serving = picked
+        name = input("Recipe name: ").strip()
+        if not name:
+            print("ℹ️ Nothing entered")
+            return
+        servings = float(input("Servings it makes [1]: ").strip() or 1)
+        ingredient = {
+            "food_id": meta["foodId"],
+            "serving_id": serving["servingId"],
+            "source": meta.get("source", "FATSECRET"),
+        }
+        if _run(api, "create_recipe", name, servings, [ingredient]):
+            print("ℹ️ Remove it again with 'Delete a recipe'")
+    except ValueError:
+        print("ℹ️ Not a number")
+    except Exception as e:
+        print(f"❌ Error creating recipe: {e}")
+
+
+def update_recipe_data(api: Garmin) -> None:
+    """Rename a recipe."""
+    try:
+        recipe = _pick_recipe(api)
+        if not recipe:
+            return
+        name = input("New name: ").strip()
+        if name:
+            _run(api, "update_recipe", recipe["foodId"], name=name)
+    except Exception as e:
+        print(f"❌ Error renaming recipe: {e}")
+
+
+def delete_recipe_data(api: Garmin) -> None:
+    """Delete one recipe."""
+    try:
+        recipe = _pick_recipe(api)
+        if recipe and input("Delete it? (y/N): ").strip().lower() == "y":
+            _run(api, "delete_recipe", recipe["foodId"])
+    except Exception as e:
+        print(f"❌ Error deleting recipe: {e}")
 
 
 def get_micronutrient_guidance_data(api: Garmin) -> None:
@@ -7475,6 +7567,11 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "set_custom_meal_favorite": lambda: set_custom_meal_favorite_data(api),
             "upload_nutrition_image": lambda: upload_nutrition_image_data(api),
             "delete_nutrition_image": lambda: delete_nutrition_image_data(api),
+            "get_recipes": _web(api, "get_recipes"),
+            "get_recipe": lambda: get_recipe_data(api),
+            "create_recipe": lambda: create_recipe_data(api),
+            "update_recipe": lambda: update_recipe_data(api),
+            "delete_recipe": lambda: delete_recipe_data(api),
         }
 
         if key in api_methods:

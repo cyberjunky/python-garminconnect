@@ -169,8 +169,13 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `add_favorite_food(food_id, serving_id, source='FATSECRET', servings=1.0, ...)` | `PUT /nutrition-service/favorite/food` |  | yes |
 | `remove_favorite_food(food_id)` | `DELETE /nutrition-service/favorite/food/{foodId}` |  | yes |
 | `set_custom_meal_favorite(custom_meal_id, favorite=True)` | `PUT /nutrition-service/favorite/meal` | Body `{customMealId, isFavorite}`. | yes |
-| `upload_nutrition_image(item_type, item_id, image_path)` | `POST /nutrition-service/food/upload-image/{type}/{id}` | Multipart field `file`; type `NUTRITION_CUSTOM_FOOD` or `NUTRITION_CUSTOM_MEAL`. | yes |
+| `upload_nutrition_image(item_type, item_id, image_path)` | `POST /nutrition-service/food/upload-image/{type}/{id}` | Multipart field `file`; type `NUTRITION_CUSTOM_FOOD`, `NUTRITION_CUSTOM_MEAL` or `NUTRITION_RECIPE`. | yes |
 | `delete_nutrition_image(item_type, item_id)` | `DELETE /nutrition-service/food/upload-image/{type}/{id}` |  | yes |
+| `get_recipes(query=None, start=0, limit=20)` | `GET /nutrition-service/recipes?searchExpression&start&limit` |  | yes |
+| `get_recipe(food_id)` | `GET /nutrition-service/recipes/{foodId}?includeInactive=true` | Recipes are addressed by `foodId`, not `recipeId`. | yes |
+| `create_recipe(name, servings, ingredients, serving_unit='SERVING', brand_name=None, notes=None, ...)` | `POST /nutrition-service/recipes` | Garmin requires `servingUnit`. | yes |
+| `update_recipe(food_id, name=None, servings=None, ingredients=None, ...)` | `PATCH /nutrition-service/recipes/{foodId}` | Every field is sent; removed ingredients carry `deleteIngredient: true`. | yes |
+| `delete_recipe(food_id)` | `DELETE /nutrition-service/recipes/{foodId}` |  | yes |
 
 ## Weight and blood pressure (`weight-service`, `bloodpressure-service`)
 
@@ -402,7 +407,7 @@ leaderboards, inbox/newsfeed, ad-hoc challenge invites, profile image upload,
 Office 365 calendar sync, Fitbit import, dive/golf specifics, device-synced
 animals (`animal-service/animal`, empty on an account without a dog-capable
 watch, so unverified), the
-Index scale set-up (`weightscale-service`), nutrition recipes, dashboard layout (`userfocus-service`) and UI
+Index scale set-up (`weightscale-service`), dashboard layout (`userfocus-service`) and UI
 preferences (`userpreference-service`). Open an issue if you need one of them.
 
 The GraphQL gateway operations the dashboard uses are listed in
