@@ -266,6 +266,18 @@ menu_categories = {
                 "desc": "Change sleep start and end of a night (interactive)",
                 "key": "set_sleep_window",
             },
+            "w": {"desc": "Set a sleep note (interactive)", "key": "set_sleep_note"},
+            "x": {
+                "desc": "Delete a sleep note (interactive)",
+                "key": "delete_sleep_note",
+            },
+            "y": {
+                "desc": "Add a night of sleep to a day without one (interactive)",
+                "key": "create_sleep_window",
+            },
+            "z": {"desc": "Add a nap today (interactive)", "key": "add_nap"},
+            "A": {"desc": "Move a nap (interactive)", "key": "set_nap_window"},
+            "B": {"desc": "Delete a nap (interactive)", "key": "delete_nap"},
         },
     },
     "3": {
@@ -502,6 +514,14 @@ menu_categories = {
                 "key": "get_available_metrics",
             },
             "t": {"desc": "One-rep-max estimates (strength)", "key": "get_one_rep_max"},
+            "u": {
+                "desc": "Daily sleep scores, last 30 days",
+                "key": "get_sleep_scores_daily",
+            },
+            "v": {
+                "desc": "Weekly sleep scores, last 12 weeks",
+                "key": "get_sleep_scores_weekly",
+            },
         },
     },
     "5": {
@@ -5598,6 +5618,76 @@ def set_daily_goal_data(api: Garmin) -> None:
         print(f"❌ Error setting goal: {e}")
 
 
+def set_sleep_note_entry(api: Garmin) -> None:
+    """Set the note on a day's sleep after a y/N confirmation."""
+    try:
+        cdate = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        note = input("Sleep note: ").strip()
+        if input(f"Set the sleep note on {cdate}? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.set_sleep_note,
+            cdate,
+            note,
+            method_name="set_sleep_note",
+            api_call_desc=f"api.set_sleep_note('{cdate}', {note!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error setting sleep note: {e}")
+
+
+def delete_sleep_note_entry(api: Garmin) -> None:
+    """Remove the note from a day's sleep after a y/N confirmation."""
+    try:
+        cdate = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        if input(f"Delete the sleep note on {cdate}? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.delete_sleep_note,
+            cdate,
+            method_name="delete_sleep_note",
+            api_call_desc=f"api.delete_sleep_note('{cdate}')",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting sleep note: {e}")
+
+
+def _parse_local_time(
+    value: str, tz: datetime.tzinfo, day: str | None = None
+) -> datetime.datetime | None:
+    """Parse ``YYYY-MM-DD HH:MM[+HH:MM]`` (or ``HH:MM`` on ``day``) into an aware time.
+
+    A time without an offset is read in ``tz``. Prints why and returns None
+    for text that is not a time, or a wall time that does not exist or
+    occurs twice around a DST change.
+    """
+    if day and len(value) <= 5:
+        value = f"{day} {value}"
+    try:
+        parsed = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        print(f"❌ Not a date and time: {value}")
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=tz)
+        # A wall time skipped when clocks go forward has no instant.
+        round_trip = parsed.astimezone(datetime.UTC).astimezone(tz)
+        if round_trip.replace(tzinfo=None) != parsed.replace(tzinfo=None):
+            print(f"❌ {value} does not exist in {tz} (clocks skip it)")
+            return None
+        # In the hour repeated when clocks go back, the wall time
+        # alone does not say which of the two instants is meant.
+        if parsed.utcoffset() != parsed.replace(fold=1).utcoffset():
+            print(
+                f"❌ {value} occurs twice in {tz}; add the UTC offset, "
+                "e.g. 2026-11-01 01:30-04:00"
+            )
+            return None
+    return parsed
+
+
 def set_sleep_window_data(api: Garmin) -> None:
     """Change when a night's sleep started and ended."""
     try:
@@ -5624,22 +5714,9 @@ def set_sleep_window_data(api: Garmin) -> None:
             if not value:
                 new[side] = current[side]
                 continue
-            parsed = datetime.datetime.fromisoformat(value)
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=tz)
-                # A wall time skipped when clocks go forward has no instant.
-                round_trip = parsed.astimezone(datetime.UTC).astimezone(tz)
-                if round_trip.replace(tzinfo=None) != parsed.replace(tzinfo=None):
-                    print(f"❌ {value} does not exist in {tz} (clocks skip it)")
-                    return
-                # In the hour repeated when clocks go back, the wall time
-                # alone does not say which of the two instants is meant.
-                if parsed.utcoffset() != parsed.replace(fold=1).utcoffset():
-                    print(
-                        f"❌ {value} occurs twice in {tz}; add the UTC offset, "
-                        "e.g. 2026-11-01 01:30-04:00"
-                    )
-                    return
+            parsed = _parse_local_time(value, tz)
+            if parsed is None:
+                return
             new[side] = parsed
         # Compare instants: wall-time comparison ignores fold in a repeated hour.
         if all(
@@ -5660,6 +5737,146 @@ def set_sleep_window_data(api: Garmin) -> None:
         )
     except Exception as e:
         print(f"❌ Error changing sleep window: {e}")
+
+
+def create_sleep_window_entry(api: Garmin) -> None:
+    """Add a night of sleep to a day that has none, after a y/N confirmation."""
+    try:
+        cdate = input(f"Sleep date, the day you woke up (default {_today()}): ")
+        cdate = cdate.strip() or _today()
+        tz = api.now().tzinfo
+        print(f"Times are in {tz}.")
+        times = []
+        for label in ("Bed time", "Wake time"):
+            value = input(f"{label} (YYYY-MM-DD HH:MM[+HH:MM]): ").strip()
+            parsed = _parse_local_time(value, tz) if value else None
+            if parsed is None:
+                print("❌ Cancelled")
+                return
+            times.append(parsed)
+        start, end = times
+        answer = input(f"Add sleep {start} - {end} to {cdate}? (y/N): ")
+        if answer.strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.create_sleep_window,
+            cdate,
+            start,
+            end,
+            method_name="create_sleep_window",
+            api_call_desc=f"api.create_sleep_window('{cdate}', {start!r}, {end!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error adding sleep: {e}")
+
+
+def _ask_nap_times(api: Garmin, day: str) -> tuple | None:
+    """Ask for a nap's start and end (HH:MM on ``day``, or a full time)."""
+    tz = api.now().tzinfo
+    print(f"Times are in {tz}; HH:MM means {day}.")
+    times = []
+    for label in ("Nap start", "Nap end"):
+        value = input(f"{label} (HH:MM): ").strip()
+        parsed = _parse_local_time(value, tz, day) if value else None
+        if parsed is None:
+            return None
+        times.append(parsed)
+    return tuple(times)
+
+
+def _pick_nap(api: Garmin, day: str) -> dict | None:
+    """List the naps on ``day`` and return the one the user picks."""
+    naps = api.get_naps(day) or []
+    if not naps:
+        print(f"ℹ️ No naps on {day}")
+        return None
+    for i, nap in enumerate(naps, 1):
+        print(
+            f"  {i}. {nap.get('napStartTimestampGMT')} - "
+            f"{nap.get('napEndTimestampGMT')} GMT"
+        )
+    choice = input("Nap number (Enter to cancel): ").strip()
+    if not choice.isdigit() or not 1 <= int(choice) <= len(naps):
+        print("❌ Cancelled")
+        return None
+    return naps[int(choice) - 1]
+
+
+def add_nap_entry(api: Garmin) -> None:
+    """Add a nap ending today, after a y/N confirmation."""
+    try:
+        times = _ask_nap_times(api, _today())
+        if times is None:
+            print("❌ Cancelled")
+            return
+        start, end = times
+        if input(f"Add a nap {start} - {end}? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.add_nap,
+            start,
+            end,
+            method_name="add_nap",
+            api_call_desc=f"api.add_nap({start!r}, {end!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error adding nap: {e}")
+
+
+def set_nap_window_entry(api: Garmin) -> None:
+    """Move one of a day's naps, after a y/N confirmation."""
+    try:
+        day = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        nap = _pick_nap(api, day)
+        if nap is None:
+            return
+        times = _ask_nap_times(api, day)
+        if times is None:
+            print("❌ Cancelled")
+            return
+        start, end = times
+        current = nap["napStartTimestampGMT"]
+        answer = input(f"Move the nap to {start} - {end}? (y/N): ")
+        if answer.strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.set_nap_window,
+            day,
+            current,
+            start,
+            end,
+            method_name="set_nap_window",
+            api_call_desc=(
+                f"api.set_nap_window('{day}', {current!r}, {start!r}, {end!r})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error moving nap: {e}")
+
+
+def delete_nap_entry(api: Garmin) -> None:
+    """Delete one of a day's naps, after a y/N confirmation."""
+    try:
+        day = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        nap = _pick_nap(api, day)
+        if nap is None:
+            return
+        start = nap["napStartTimestampGMT"]
+        if input(f"Delete the nap at {start} GMT? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.delete_nap,
+            day,
+            start,
+            method_name="delete_nap",
+            api_call_desc=f"api.delete_nap('{day}', {start!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting nap: {e}")
 
 
 def calendar_note_data(api: Garmin) -> None:
@@ -6425,6 +6642,12 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "set_steps_goal": lambda: set_steps_goal_data(api),
             "set_daily_goal": lambda: set_daily_goal_data(api),
             "set_sleep_window": lambda: set_sleep_window_data(api),
+            "set_sleep_note": lambda: set_sleep_note_entry(api),
+            "delete_sleep_note": lambda: delete_sleep_note_entry(api),
+            "create_sleep_window": lambda: create_sleep_window_entry(api),
+            "add_nap": lambda: add_nap_entry(api),
+            "set_nap_window": lambda: set_nap_window_entry(api),
+            "delete_nap": lambda: delete_nap_entry(api),
             "calendar_note": lambda: calendar_note_data(api),
             "update_blood_pressure": lambda: update_blood_pressure_note_data(api),
             "set_primary_training_device": lambda: set_primary_training_device_data(
@@ -6537,6 +6760,12 @@ def execute_api_call(api: Garmin, key: str) -> None:
             ),
             "get_sleep_stats_overall": _web(
                 api, "get_sleep_stats_overall", lambda: (_month_ago(), _today())
+            ),
+            "get_sleep_scores_daily": _web(
+                api, "get_sleep_scores_daily", lambda: (_month_ago(), _today())
+            ),
+            "get_sleep_scores_weekly": _web(
+                api, "get_sleep_scores_weekly", kwargs_fn=lambda: {"weeks": 12}
             ),
             "get_health_snapshots_range": _web(
                 api, "get_health_snapshots_range", lambda: (_month_ago(), _today())
