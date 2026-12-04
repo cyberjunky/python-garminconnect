@@ -144,6 +144,16 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_nutrition_countries_and_languages()` | `GET /nutrition-service/metadata/countriesAndLanguages` |  | yes |
 | `get_micronutrient_guidance(age, gender, is_pregnant=False)` | `GET /nutrition-service/metadata/micronutrients/guidance?age&gender&isPregnant` |  | yes |
 | `get_custom_food_serving_units()` | `GET /nutrition-service/metadata/customFoodServingUnits` |  | yes |
+| `log_food(cdate, meal_id, food_id, serving_id, servings=1.0, source='FATSECRET', meal_time=None, ...)` | `PUT /nutrition-service/food/logs` | One `ADD` item. | yes |
+| `update_food_log(cdate, log_id, servings=None, serving_id=None, meal_id=None, meal_time=None)` | `PUT /nutrition-service/food/logs` | One `UPDATE` item built from the logged entry. | yes |
+| `delete_food_logs(cdate, log_ids)` | `DELETE /nutrition-service/food/logs/{date}` | Body `{logIds}`. | yes |
+| `quick_add_food(cdate, meal_id, calories, name=None, carbs=None, protein=None, fat=None, meal_time=None)` | `PUT /nutrition-service/food/logs/quickAdd` |  | yes |
+| `copy_food_logs(from_date, to_dates, log_ids, target_meal_id=None, target_meal_time=None)` | `PUT /nutrition-service/food/logs/bulk` | `action: COPY`. Garmin needs `targetMealId`, so entries keep their own meal, one request per meal. | yes |
+| `move_food_logs(from_date, to_date, log_ids, target_meal_id=None, target_meal_time=None)` | `PUT /nutrition-service/food/logs/bulk` | `action: MOVE`. | yes |
+| `recognize_food_image(image_path, region_code=None, language_code=None)` | `POST /nutrition-service/food/search/image-recognition` | JSON `{imageB64, regionCode, languageCode}`, as the mobile app sends it; JPEG only. | yes |
+| `update_nutrition_meals(cdate, changes)` | `PUT /nutrition-service/meals/{date}` | Saved as a new version from `cdate` on; Garmin allows dates within 30 days of today. | no |
+| `update_nutrition_settings(cdate, changes)` | `PUT /nutrition-service/settings/{date}?handleFutureLoggedFoodDeletion=false` | Read-modify-write; `micronutrientsSettings` is left out (Garmin rejects it sent back). | yes |
+| `calculate_nutrition_goals(weight_change_type, current_weight_grams, target_weight_grams, ...)` | `POST /nutrition-service/settings/calculateGoals` | Needs an activity level or active calories; nothing is saved. | yes |
 
 ## Weight and blood pressure (`weight-service`, `bloodpressure-service`)
 
