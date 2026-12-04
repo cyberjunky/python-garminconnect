@@ -79,7 +79,8 @@ VALID_CONSENT_FEATURE_TYPES = frozenset(
 # (consentTextServices/consentText?consentTypeId=, gdprconsent-service/consent)
 VALID_CONSENT_TYPE_IDS = frozenset({"DI_CONNECT_UPLOAD"})
 # Locale sent with consent requests, e.g. "en-US"
-CONSENT_LOCALE_REGEX = r"^[a-z]{2}-[A-Z]{2}$"
+# (a region is two letters or a three-digit UN M.49 code, e.g. "es-419")
+CONSENT_LOCALE_REGEX = r"^[a-z]{2}-(?:[A-Z]{2}|\d{3})$"
 # Series accepted by usersummary-service/stats/daily?statsType=
 VALID_DAILY_STATS_TYPES = frozenset({"STEPS", "PUSHES", "CALORIES"})
 # Dog profile statuses (profile-service/profile/pets?status=)
@@ -564,7 +565,7 @@ def _handle_api_errors(
     Translates transport-level exceptions to domain-specific
     ``GarminConnectAuthenticationError`` (401), ``GarminConnectTooManyRequestsError``
     (429), ``GarminConnectNotFoundError`` (404),
-    ``GarminConnectConsentRequiredError`` (412) or
+    ``GarminConnectConsentRequiredError`` (412 with a consent reason code) or
     ``GarminConnectConnectionError`` (all other HTTP / network failures),
     preserving the original ``.response`` where available so callers can still
     introspect the underlying response.
@@ -608,14 +609,18 @@ def _handle_api_errors(
                         if resp is not None:
                             not_found_exc.response = resp
                         raise not_found_exc from e
-                    if status == 412:
+                    resp = getattr(e, "response", None)
+                    reason_code = (
+                        _consent_reason_code(resp)
+                        if status == 412 and resp is not None
+                        else None
+                    )
+                    if reason_code is not None:
                         consent_exc = GarminConnectConsentRequiredError(
                             f"{label} client error ({status}): {e}"
                         )
-                        resp = getattr(e, "response", None)
-                        if resp is not None:
-                            consent_exc.response = resp
-                            consent_exc.reason_code = _consent_reason_code(resp)
+                        consent_exc.response = resp
+                        consent_exc.reason_code = reason_code
                         raise consent_exc from e
                     if status and 400 <= status < 500:
                         new_exc = GarminConnectConnectionError(

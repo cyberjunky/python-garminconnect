@@ -277,11 +277,22 @@ def test_consent_text_url_params_and_rejected_inputs(api):
         "consentTypeId": "DI_CONNECT_UPLOAD",
         "locale": "nl-NL",
     }
+    g.get_consent_text(locale="es-419")
+    assert _last(rec)[2]["params"]["locale"] == "es-419"
     sent = len(rec.calls)
     for bad_type in ("UPLOAD", "DI_CONNECT_UPLOAD/x", "", None):
         with pytest.raises(ValueError):
             g.get_consent_text(bad_type)
-    for bad_locale in ("en", "en_US", "EN-us", "en-US&x=1", "../en-US", "", None):
+    for bad_locale in (
+        "en",
+        "en_US",
+        "EN-us",
+        "en-US&x=1",
+        "../en-US",
+        "es-4190",
+        "",
+        None,
+    ):
         with pytest.raises(ValueError):
             g.get_consent_text(locale=bad_locale)
     assert len(rec.calls) == sent
@@ -888,6 +899,15 @@ def test_decline_upload_consent_posts_exact_body_and_never_deletes(consent_write
     assert calls[-1][1].endswith("/DI_CONNECT_UPLOAD/false")
     assert calls[-1][2]["json"]["consentVersion"] == "75"
     assert calls[-1][2]["json"]["clientIndicator"] is False
+
+
+@pytest.mark.parametrize("method", ["grant_upload_consent", "decline_upload_consent"])
+def test_upload_consent_uses_the_newest_listed_version(writer, monkeypatch, method):
+    g, calls = writer
+    texts = [{"version": "73"}, {"version": 75}, {"version": "x"}, {"version": "74"}]
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: texts)
+    getattr(g, method)()
+    assert calls[-1][2]["json"]["consentVersion"] == "75"
 
 
 @pytest.mark.parametrize("method", ["grant_upload_consent", "decline_upload_consent"])
