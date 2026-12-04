@@ -81,7 +81,8 @@ it can delete them. The script's docstring has the exact commands.
    `Exercises.json` and `exerciseToEquipments.json` into one folder. Without
    them the muscle and equipment lists come out empty.
 3. **Regenerate:** `--verify --cache FILE --metadata DIR`, then
-   `pdm run ruff format garminconnect/exercises.py`.
+   `pdm run ruff format garminconnect/exercises.py`. Use a new `FILE` for each
+   refresh; reuse one only to resume the same interrupted run.
 4. **Review:** list the exercises the script says were dropped in
    `CHANGELOG.md`, and update the count in `README.md`.
 
