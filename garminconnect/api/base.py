@@ -1101,9 +1101,11 @@ class GarminBase:
         ``{"consentTypeId": "DI_CONNECT_UPLOAD", "consentLocale", "consentVersion"}``,
         which is what the web app's "Agree" sends. Without ``consent_version``
         the current version is read from ``get_consent_text()``. Returns the
-        consent with ``consentState: "GRANTED"``. It does not change the
-        device upload preference (``account.deviceSync``), which the web app
-        sets separately.
+        consent with ``consentState: "GRANTED"``. Granting cannot be undone
+        with this library: ``decline_upload_consent()`` is refused (406) once
+        consent is granted, and withdrawing it in Garmin Connect deletes the
+        account's data. It does not change the device upload preference
+        (``account.deviceSync``), which the web app sets separately.
         """
         locale = _validate_consent_locale(locale)
         version = self._upload_consent_version(consent_version, locale)

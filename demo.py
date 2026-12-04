@@ -5777,7 +5777,13 @@ def upload_consent_data(api: Garmin, grant: bool) -> None:
     try:
         record = api.get_upload_consent()
         print(f"Upload consent is now: {record.get('userOption')}")
-        if not grant:
+        if grant:
+            print(
+                "Granting cannot be undone here: declining is refused once "
+                "consent is granted, and withdrawing it in Garmin Connect "
+                "deletes the account's data."
+            )
+        else:
             print(
                 "Declining sends the web app's 'Do Not Agree': no data is "
                 "deleted, but uploads may be refused until consent is granted. "
