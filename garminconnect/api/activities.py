@@ -8,7 +8,9 @@ from requests import HTTPError
 
 from ..exceptions import (
     GarminConnectConnectionError,
+    GarminConnectConsentRequiredError,
     GarminConnectInvalidFileFormatError,
+    _consent_reason_code,
 )
 from ._common import (
     MAX_ACTIVITY_LIMIT,
@@ -32,6 +34,22 @@ ACTIVITY_IMAGE_TYPES = {
     ".jpg": "image/jpeg",
     ".png": "image/png",
 }
+
+
+def _consent_error(
+    error: Exception, message: str
+) -> GarminConnectConsentRequiredError | None:
+    """Return a consent error for a 412 with a consent reason code, else None."""
+    response = getattr(error, "response", None)
+    if getattr(response, "status_code", None) != 412:
+        return None
+    reason_code = _consent_reason_code(response)
+    if reason_code is None:
+        return None
+    consent_exc = GarminConnectConsentRequiredError(message)
+    consent_exc.response = response
+    consent_exc.reason_code = reason_code
+    return consent_exc
 
 
 class ActivitiesMixin(GarminBase):
@@ -249,6 +267,12 @@ class ActivitiesMixin(GarminBase):
                     files = {"file": (file_base_name, file_handle)}
                     url = self.garmin_connect_upload
                     return self.client.post("connectapi", url, files=files, api=True)
+            except HTTPError as e:
+                # HTTPError is an OSError too; it is not a file read failure.
+                consent_exc = _consent_error(e, f"Upload error: {e}")
+                if consent_exc is not None:
+                    raise consent_exc from e
+                raise GarminConnectConnectionError(f"Upload error: {e}") from e
             except OSError as e:
                 raise GarminConnectConnectionError(
                     f"Failed to read file {activity_path}: {e}"
@@ -338,11 +362,16 @@ class ActivitiesMixin(GarminBase):
                     result: dict[str, Any] = response.json()
                     return result
                 return {"status": "uploaded", "fileName": file_base_name}
+        except GarminConnectConsentRequiredError:
+            raise
         except (HTTPError, GarminConnectConnectionError) as e:
             if isinstance(e, GarminConnectConnectionError):
                 status = getattr(getattr(e, "response", None), "status_code", None)
             else:
                 status = getattr(getattr(e, "response", None), "status_code", None)
+            consent_exc = _consent_error(e, f"Import error: {e}")
+            if consent_exc is not None:
+                raise consent_exc from e
             if status == 409:
                 logger.info("Activity already exists (duplicate): %s", file_base_name)
                 raise GarminConnectConnectionError(

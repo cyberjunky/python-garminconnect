@@ -18,8 +18,10 @@ from requests import HTTPError
 from ..exceptions import (
     GarminConnectAuthenticationError,
     GarminConnectConnectionError,
+    GarminConnectConsentRequiredError,
     GarminConnectNotFoundError,
     GarminConnectTooManyRequestsError,
+    _consent_reason_code,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,6 +62,25 @@ VALID_WORKOUT_ORDER_BY = frozenset(
         "WORKOUT_PROVIDER",
     }
 )
+# Consent feature types the web app requests from
+# gdprconsent-service/feature/{featureType}
+VALID_CONSENT_FEATURE_TYPES = frozenset(
+    {
+        "ADAPTIVE_TRAINING_PLAN",
+        "AUTO_ACTIVITY_DETECTION",
+        "CONNECT_AUTO_APPROVE_FOLLOWER",
+        "INSIGHTS",
+        "POPULARITY_ROUTING",
+        "PRODUCT_IMPROVEMENT_DATA_USAGE",
+        "UPLOAD",
+    }
+)
+# Consent types whose text, grant and decline the library supports
+# (consentTextServices/consentText?consentTypeId=, gdprconsent-service/consent)
+VALID_CONSENT_TYPE_IDS = frozenset({"DI_CONNECT_UPLOAD"})
+# Locale sent with consent requests, e.g. "en-US"
+# (a region is two letters or a three-digit UN M.49 code, e.g. "es-419")
+CONSENT_LOCALE_REGEX = r"^[a-z]{2}-(?:[A-Z]{2}|\d{3})$"
 # Series accepted by usersummary-service/stats/daily?statsType=
 VALID_DAILY_STATS_TYPES = frozenset({"STEPS", "PUSHES", "CALORIES"})
 # Dog profile statuses (profile-service/profile/pets?status=)
@@ -253,6 +274,27 @@ def _validate_sport_key(value: str, param_name: str = "sport") -> str:
     if not re.fullmatch(SPORT_KEY_REGEX, normalized):
         raise ValueError(f"{param_name} must contain only letters and underscores")
     return normalized
+
+
+def _validate_consent_type_id(value: str) -> str:
+    """Validate a consent type id against the supported set."""
+    if not isinstance(value, str):
+        raise ValueError("consent_type_id must be a string")
+    value = value.strip().upper()
+    if value not in VALID_CONSENT_TYPE_IDS:
+        raise ValueError(
+            f"consent_type_id must be one of {sorted(VALID_CONSENT_TYPE_IDS)}"
+        )
+    return value
+
+
+def _validate_consent_locale(value: str) -> str:
+    """Validate a consent locale such as ``en-US``."""
+    if not isinstance(value, str) or not re.fullmatch(
+        CONSENT_LOCALE_REGEX, value.strip()
+    ):
+        raise ValueError("locale must look like 'en-US'")
+    return value.strip()
 
 
 def _validate_uuid(value: str, param_name: str = "uuid") -> str:
@@ -522,7 +564,9 @@ def _handle_api_errors(
 
     Translates transport-level exceptions to domain-specific
     ``GarminConnectAuthenticationError`` (401), ``GarminConnectTooManyRequestsError``
-    (429) or ``GarminConnectConnectionError`` (all other HTTP / network failures),
+    (429), ``GarminConnectNotFoundError`` (404),
+    ``GarminConnectConsentRequiredError`` (412 with a consent reason code) or
+    ``GarminConnectConnectionError`` (all other HTTP / network failures),
     preserving the original ``.response`` where available so callers can still
     introspect the underlying response.
 
@@ -565,6 +609,19 @@ def _handle_api_errors(
                         if resp is not None:
                             not_found_exc.response = resp
                         raise not_found_exc from e
+                    resp = getattr(e, "response", None)
+                    reason_code = (
+                        _consent_reason_code(resp)
+                        if status == 412 and resp is not None
+                        else None
+                    )
+                    if reason_code is not None:
+                        consent_exc = GarminConnectConsentRequiredError(
+                            f"{label} client error ({status}): {e}"
+                        )
+                        consent_exc.response = resp
+                        consent_exc.reason_code = reason_code
+                        raise consent_exc from e
                     if status and 400 <= status < 500:
                         new_exc = GarminConnectConnectionError(
                             f"{label} client error ({status}): {e}"
