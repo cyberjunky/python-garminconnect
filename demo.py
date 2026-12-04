@@ -5216,11 +5216,13 @@ def delete_jetlag_trip_entry(api: Garmin) -> None:
         print(f"❌ Error deleting jet lag trip: {e}")
 
 
-def _pick_lifestyle_behavior(api: Garmin, custom_only: bool = False) -> dict | None:
-    """List lifestyle behaviors and return the one the user picks."""
+def _pick_lifestyle_behavior(
+    api: Garmin, custom_only: bool = False, day: str | None = None
+) -> dict | None:
+    """List lifestyle behaviors for ``day`` (default today); return the pick."""
     behaviors = [
         b
-        for b in api.get_lifestyle_behaviors(_today()) or []
+        for b in api.get_lifestyle_behaviors(day or _today()) or []
         if not custom_only or str(b.get("category", "")).startswith("CUSTOM")
     ]
     return _pick(
@@ -5267,10 +5269,17 @@ def set_tracked_lifestyle_behaviors_entry(api: Garmin) -> None:
 def log_lifestyle_behavior_entry(api: Garmin) -> None:
     """Log a lifestyle behavior for today (yes/no, or an amount)."""
     try:
-        behavior = _pick_lifestyle_behavior(api)
+        day = _today()
+        behavior = _pick_lifestyle_behavior(api, day=day)
         if not behavior:
             return
         behavior_id = behavior["behaviourId"]
+        if not behavior.get("tracked"):
+            print(
+                f"⚠️ '{behavior.get('name')}' is not tracked on {day}: the log is "
+                "saved but won't show in the daily lifestyle data until you "
+                "track it (option n)"
+            )
         logged = input("Logged as yes? (Y/n): ").strip().lower() != "n"
         amount = None
         sub_type_amounts = None
@@ -5287,7 +5296,6 @@ def log_lifestyle_behavior_entry(api: Garmin) -> None:
             else:
                 raw = input("Amount (1-25, Enter = none): ").strip()
                 amount = int(raw) if raw else None
-        day = _today()
         if not _confirm(f"Log '{behavior.get('name')}' for {day}?"):
             return
         call_and_display(
@@ -5311,11 +5319,11 @@ def log_lifestyle_behavior_entry(api: Garmin) -> None:
 def clear_lifestyle_behavior_log_entry(api: Garmin) -> None:
     """Remove today's log entry for a lifestyle behavior."""
     try:
-        behavior = _pick_lifestyle_behavior(api)
+        day = _today()
+        behavior = _pick_lifestyle_behavior(api, day=day)
         if not behavior:
             return
         behavior_id = behavior["behaviourId"]
-        day = _today()
         if not _confirm(f"Clear the {day} log of '{behavior.get('name')}'?"):
             return
         call_and_display(

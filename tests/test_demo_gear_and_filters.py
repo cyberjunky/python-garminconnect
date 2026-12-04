@@ -105,3 +105,37 @@ def test_no_category_option_uses_the_back_key():
     # could never be chosen.
     for category in demo.menu_categories.values():
         assert "q" not in category["options"]
+
+
+def test_lifestyle_log_uses_one_date_and_warns_when_untracked(monkeypatch, capsys):
+    days = iter(["2026-10-16", "2026-10-17", "2026-10-18"])
+    monkeypatch.setattr(demo, "_today", lambda: next(days))
+    seen = {}
+
+    class _Api:
+        def get_lifestyle_behaviors(self, day):
+            seen["picker_day"] = day
+            return [
+                {
+                    "behaviourId": 7,
+                    "name": "Meditation",
+                    "measurementType": "NONE",
+                    "tracked": False,
+                }
+            ]
+
+        def log_lifestyle_behavior(self, *args, **kwargs):
+            raise AssertionError("must go through call_and_display")
+
+    monkeypatch.setattr(demo, "_pick", lambda items, label, show: items[0])
+    answers = iter(["", "y"])  # logged = yes, then confirm
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+
+    def record(func, *args, **kwargs):
+        seen["args"] = args
+
+    monkeypatch.setattr(demo, "call_and_display", record)
+    demo.log_lifestyle_behavior_entry(_Api())
+    assert seen["picker_day"] == "2026-10-16"
+    assert seen["args"][1] == "2026-10-16"
+    assert "not tracked" in capsys.readouterr().out
