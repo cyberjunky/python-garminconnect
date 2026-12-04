@@ -17,6 +17,8 @@ page.
 
 - **Custom foods, custom meals and favorites can be managed**: new `create_custom_food()`, `update_custom_food()` and `delete_custom_food()` (one serving with calories and any of the nutrients in `CUSTOM_FOOD_NUTRIENTS`), with `get_custom_foods()` and `get_custom_food()` to read them. `create_custom_meal()`, `update_custom_meal()` and `delete_custom_meal()` build meals from foods in Garmin's database or your custom foods, `get_custom_meals()` and `get_custom_meal()` read them, and `log_custom_meal()` logs every food of a meal at once, as the web app does. `add_favorite_food()`, `remove_favorite_food()`, `set_custom_meal_favorite()` and `get_nutrition_favorites()` manage favorites, and `upload_nutrition_image()` and `delete_nutrition_image()` add and remove the photo of a custom food or meal. All send the requests the Garmin Connect web app sends; in `demo.py` (Nutrition, options m to C).
 
+- **Recipes can be created, read, changed and deleted**: new `create_recipe()`, `get_recipes()`, `get_recipe()`, `update_recipe()` and `delete_recipe()`. A recipe is built from foods in Garmin's database or your custom foods and says how many servings it makes; it is addressed by its `foodId`. `update_recipe()` renames it, changes its servings or details, or replaces its ingredients (an ingredient you keep gets its new amount, the others are removed). `upload_nutrition_image()` and `delete_nutrition_image()` now also take `"recipe"`. `PATCH` requests are now supported by the API client. In `demo.py` (Nutrition, options D to H).
+
 ## [0.3.21] - 2026-11-28
 
 ### Added

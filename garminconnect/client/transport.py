@@ -167,6 +167,9 @@ class ApiTransportMixin(_ClientState):
     def put(self, _domain: str, path: str, **kwargs: Any) -> Any:
         return self._api_call("PUT", path, **kwargs)
 
+    def patch(self, _domain: str, path: str, **kwargs: Any) -> Any:
+        return self._api_call("PATCH", path, **kwargs)
+
     def delete(self, _domain: str, path: str, **kwargs: Any) -> Any:
         return self._api_call("DELETE", path, **kwargs)
 
