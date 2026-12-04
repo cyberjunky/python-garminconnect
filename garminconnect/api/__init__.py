@@ -10,6 +10,7 @@ from .gear import GearMixin
 from .golf import GolfMixin
 from .health import HealthMixin
 from .metrics import MetricsMixin
+from .nutrition import NutritionMixin
 from .training import TrainingMixin
 from .womens_health import WomensHealthMixin
 from .workouts import WorkoutsMixin
@@ -28,6 +29,7 @@ class Garmin(
     WomensHealthMixin,
     GolfMixin,
     DogsMixin,
+    NutritionMixin,
     GarminBase,
 ):
     """Class for fetching data from Garmin Connect."""
