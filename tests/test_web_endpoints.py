@@ -788,6 +788,8 @@ def test_upload_dog_photo_sends_photo_part(writer, monkeypatch, tmp_path):
     monkeypatch.setattr(g.client, "post", fail)
     with pytest.raises(requests.ConnectionError):
         g.upload_dog_photo(4242, str(photo))
+
+
 def test_lifestyle_reads(api):
     g, rec = api
     g.get_lifestyle_behaviors("2026-10-16")
@@ -955,9 +957,11 @@ def test_update_lifestyle_behavior(writer, monkeypatch):
     assert len(calls) == sent
 
 
-def test_delete_lifestyle_behaviors(writer):
+def test_delete_lifestyle_behaviors(writer, monkeypatch):
     g, calls = writer
-    g.delete_lifestyle_behaviors([101, "102"])
+    behaviors = [*_BEHAVIORS, {**_BEHAVIORS[0], "behaviourId": 102}]
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: behaviors)
+    g.delete_lifestyle_behaviors([101, "102", 101])
     assert calls[-1][:2] == (
         "DELETE",
         "/lifestylelogging-service/behaviours/batchDelete",
@@ -966,6 +970,11 @@ def test_delete_lifestyle_behaviors(writer):
     for bad in ([], 101, ["x"]):
         with pytest.raises(ValueError):
             g.delete_lifestyle_behaviors(bad)
+    # A built-in or unknown id stops the whole call before anything is sent.
+    with pytest.raises(ValueError, match="not a custom"):
+        g.delete_lifestyle_behaviors([101, 1])
+    with pytest.raises(ValueError, match="not found"):
+        g.delete_lifestyle_behaviors([999])
     assert len(calls) == 1
 
 

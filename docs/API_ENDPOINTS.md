@@ -130,7 +130,7 @@ account and read back.
 | `clear_lifestyle_behavior_log(behavior_id, cdate)` | `DELETE /lifestylelogging-service/dailyLog/{behaviourId}/{date}` | 204. | yes |
 | `create_lifestyle_behaviors(behaviors)` | `POST /lifestylelogging-service/behaviours/batch` with `[{"name", "measurementType", "sleepRelated"}]` | Created untracked, category `CUSTOM` or `CUSTOM_SLEEP_RELATED`. | yes |
 | `update_lifestyle_behavior(behavior_id, *, name=None, measurement_type=None, sleep_related=None)` | `PUT /lifestylelogging-service/behaviours/{behaviourId}` with `{"measurementType", "name", "sleepRelated"}` | Custom behaviors only; editing a built-in one was not tried. | yes |
-| `delete_lifestyle_behaviors(behavior_ids)` | `DELETE /lifestylelogging-service/behaviours/batchDelete` with `{"ids": [...]}` | 204. Deleting a built-in behavior was not tried. | yes |
+| `delete_lifestyle_behaviors(behavior_ids)` | `DELETE /lifestylelogging-service/behaviours/batchDelete` with `{"ids": [...]}` | 204. Only custom behaviors: the ids are checked first and a built-in one raises `ValueError`. | yes |
 | `get_lifestyle_auto_logging()` | `GET /userpreference-service/lifestyle.auto-logging.enabled` | `{"key", "value"}`; `value` is null until set. | yes |
 | `set_lifestyle_auto_logging(enabled)` | `PUT /userpreference-service/lifestyle.auto-logging.enabled` with `{"key": "lifestyle.auto-logging.enabled", "value": "true"\|"false"}` | Logs the exercise behaviors from recorded activities; the setting was saved, the auto-logging itself was not observed. | yes (effect not observed) |
 

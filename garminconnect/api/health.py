@@ -669,19 +669,7 @@ class HealthMixin(GarminBase):
         behavior_id = _coerce_positive_id(behavior_id, "behavior_id")
         if name is None and measurement_type is None and sleep_related is None:
             raise ValueError("nothing to change")
-        behaviors = self.get_lifestyle_behaviors(self.today().isoformat()) or []
-        current = next(
-            (
-                b
-                for b in behaviors
-                if isinstance(b, dict) and b.get("behaviourId") == behavior_id
-            ),
-            None,
-        )
-        if current is None:
-            raise ValueError(f"lifestyle behavior {behavior_id} not found")
-        if not str(current.get("category") or "").startswith("CUSTOM"):
-            raise ValueError(f"lifestyle behavior {behavior_id} is not a custom one")
+        current = self._custom_lifestyle_behaviors([behavior_id])[0]
         payload = _lifestyle_behavior_body(
             current.get("name") if name is None else name,
             (
@@ -700,14 +688,44 @@ class HealthMixin(GarminBase):
         logger.debug("Updating lifestyle behavior %s", behavior_id)
         return self.client.put("connectapi", url, json=payload, api=True)
 
+    def _custom_lifestyle_behaviors(
+        self, behavior_ids: list[int]
+    ) -> list[dict[str, Any]]:
+        """Return the custom behaviors with these ids, in order.
+
+        Raises ValueError when an id is unknown or names a built-in behavior
+        (category not starting with ``CUSTOM``).
+        """
+        behaviors = {
+            b.get("behaviourId"): b
+            for b in self.get_lifestyle_behaviors(self.today().isoformat()) or []
+            if isinstance(b, dict)
+        }
+        found = []
+        for behavior_id in behavior_ids:
+            behavior = behaviors.get(behavior_id)
+            if behavior is None:
+                raise ValueError(f"lifestyle behavior {behavior_id} not found")
+            if not str(behavior.get("category") or "").startswith("CUSTOM"):
+                raise ValueError(
+                    f"lifestyle behavior {behavior_id} is not a custom one"
+                )
+            found.append(behavior)
+        return found
+
     def delete_lifestyle_behaviors(self, behavior_ids: list[int]) -> Any:
         """Delete custom lifestyle behaviors.
 
         DELETE /lifestylelogging-service/behaviours/batchDelete with
-        ``{"ids": [...]}``. Meant for custom behaviors; deleting a built-in
-        one was not tried. Garmin answers with an empty body.
+        ``{"ids": [...]}``. The ids are first checked with
+        :meth:`get_lifestyle_behaviors`: an unknown id or a built-in behavior
+        (category not starting with ``CUSTOM``) raises ValueError and nothing
+        is deleted. Garmin answers with an empty body.
         """
-        behavior_ids = _validate_id_list(behavior_ids, "behavior_ids")
+        behavior_ids = list(
+            dict.fromkeys(_validate_id_list(behavior_ids, "behavior_ids"))
+        )
+        self._custom_lifestyle_behaviors(behavior_ids)
         url = f"{self.garmin_connect_lifestyle_behaviors_url}/batchDelete"
         logger.debug("Deleting %d lifestyle behavior(s)", len(behavior_ids))
         return self._json_or_none(
