@@ -1313,7 +1313,7 @@ class HealthMixin(GarminBase):
                 return dict(nap)
         raise ValueError(f"no nap on {cdate} starts at {nap_start}")
 
-    def update_nap(
+    def set_nap_window(
         self,
         cdate: str,
         current_start: datetime | str,
@@ -1328,9 +1328,10 @@ class HealthMixin(GarminBase):
         time and device, then PUT
         /sleep-service/sleep/nap/{date}/{oldStartMs}/{oldEndMs} sends the
         body of :meth:`add_nap` with the new times, as the web app's
-        "Edit nap" does. The new times follow the rules of :meth:`add_nap`. Garmin answers 204, so this returns None; read the
-        nap back with :meth:`get_naps`. Raises ``ValueError`` when no nap on
-        ``cdate`` starts at ``current_start``.
+        "Edit nap" does. The new times follow the rules of :meth:`add_nap`.
+        Garmin answers 204, so this returns None; read the nap back with
+        :meth:`get_naps`. Raises ``ValueError`` when no nap on ``cdate``
+        starts at ``current_start``.
         """
         cdate = _validate_date_format(cdate, "cdate")
         current = self._find_nap(cdate, current_start)

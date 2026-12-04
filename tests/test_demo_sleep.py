@@ -28,8 +28,8 @@ class _FakeAPI:
     def add_nap(self, *args):
         self.calls.append(("add_nap", *args))
 
-    def update_nap(self, *args):
-        self.calls.append(("update_nap", *args))
+    def set_nap_window(self, *args):
+        self.calls.append(("set_nap_window", *args))
 
     def delete_nap(self, *args):
         self.calls.append(("delete_nap", *args))
@@ -100,12 +100,12 @@ def test_nap_pick_rejects_bad_numbers(monkeypatch):
         assert api.calls == [("get_naps", "2026-01-15")]
 
 
-def test_update_nap_entry_moves_the_picked_nap(monkeypatch):
+def test_set_nap_window_entry_moves_the_picked_nap(monkeypatch):
     api = _FakeAPI(NAPS)
     _typed(monkeypatch, "2026-01-15", "1", "14:00", "14:40", "y")
-    demo.update_nap_entry(api)
+    demo.set_nap_window_entry(api)
     assert api.calls[-1] == (
-        "update_nap",
+        "set_nap_window",
         "2026-01-15",
         "2026-01-15T18:00:00",
         dt.datetime(2026, 1, 15, 14, 0, tzinfo=NY),

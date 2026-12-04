@@ -276,7 +276,7 @@ menu_categories = {
                 "key": "create_sleep_window",
             },
             "z": {"desc": "Add a nap today (interactive)", "key": "add_nap"},
-            "A": {"desc": "Move a nap (interactive)", "key": "update_nap"},
+            "A": {"desc": "Move a nap (interactive)", "key": "set_nap_window"},
             "B": {"desc": "Delete a nap (interactive)", "key": "delete_nap"},
         },
     },
@@ -5825,7 +5825,7 @@ def add_nap_entry(api: Garmin) -> None:
         print(f"❌ Error adding nap: {e}")
 
 
-def update_nap_entry(api: Garmin) -> None:
+def set_nap_window_entry(api: Garmin) -> None:
     """Move one of a day's naps, after a y/N confirmation."""
     try:
         day = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
@@ -5843,13 +5843,15 @@ def update_nap_entry(api: Garmin) -> None:
             print("❌ Cancelled")
             return
         call_and_display(
-            api.update_nap,
+            api.set_nap_window,
             day,
             current,
             start,
             end,
-            method_name="update_nap",
-            api_call_desc=(f"api.update_nap('{day}', {current!r}, {start!r}, {end!r})"),
+            method_name="set_nap_window",
+            api_call_desc=(
+                f"api.set_nap_window('{day}', {current!r}, {start!r}, {end!r})"
+            ),
         )
     except Exception as e:
         print(f"❌ Error moving nap: {e}")
@@ -6644,7 +6646,7 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "delete_sleep_note": lambda: delete_sleep_note_entry(api),
             "create_sleep_window": lambda: create_sleep_window_entry(api),
             "add_nap": lambda: add_nap_entry(api),
-            "update_nap": lambda: update_nap_entry(api),
+            "set_nap_window": lambda: set_nap_window_entry(api),
             "delete_nap": lambda: delete_nap_entry(api),
             "calendar_note": lambda: calendar_note_data(api),
             "update_blood_pressure": lambda: update_blood_pressure_note_data(api),

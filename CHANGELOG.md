@@ -13,7 +13,7 @@ page.
 
 - **Sleep notes can be written**: `set_sleep_note(cdate, note)` and `delete_sleep_note(cdate)` set and remove the note on a day's sleep (`PUT`/`DELETE /sleep-service/sleep/dailySleep/{date}/note`), as the web app's sleep page does. Read the note back from `get_sleep_data(cdate)["dailySleepDTO"]["userNote"]`. Both were checked live by reading the day back.
 - **A night of sleep can be added to a day without one**: `create_sleep_window(cdate, sleep_start, sleep_end)` sends the web app's "Add sleep" request. It refuses a day that already has sleep, because Garmin would silently replace it, possibly a night recorded by a watch.
-- **Naps can be added, moved and deleted**: `add_nap()`, `update_nap()` and `delete_nap()`, with the requests the web app's nap dialog sends. Garmin only takes a nap that ends today and lasts 5 minutes to 3 hours.
+- **Naps can be added, moved and deleted**: `add_nap()`, `set_nap_window()` and `delete_nap()`, with the requests the web app's nap dialog sends. Garmin only takes a nap that ends today and lasts 5 minutes to 3 hours.
 - **Sleep scores per day and per week**: `get_sleep_scores_daily(start, end)`, which reads ranges over 85 days in pieces, and `get_sleep_scores_weekly(end, weeks)` for up to 52 weeks.
 
 ### Changed

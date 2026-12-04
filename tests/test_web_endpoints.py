@@ -999,7 +999,7 @@ NAP = {
     "current_start",
     ["2026-01-15T13:00:00", datetime(2026, 1, 15, 14, 0, tzinfo=CET)],
 )
-def test_update_nap_reads_the_nap_and_puts_new_times(
+def test_set_nap_window_reads_the_nap_and_puts_new_times(
     writer, monkeypatch, current_start
 ):
     g, calls = writer
@@ -1011,7 +1011,7 @@ def test_update_nap_reads_the_nap_and_puts_new_times(
 
     monkeypatch.setattr(g, "connectapi", fake_get)
     assert (
-        g.update_nap(
+        g.set_nap_window(
             "2026-01-15",
             current_start,
             datetime(2026, 1, 15, 15, 0, tzinfo=CET),
@@ -1038,7 +1038,7 @@ def test_update_nap_reads_the_nap_and_puts_new_times(
     }
 
 
-def test_update_nap_keeps_the_device_and_needs_an_end(writer, monkeypatch):
+def test_set_nap_window_keeps_the_device_and_needs_an_end(writer, monkeypatch):
     g, calls = writer
     nap = NAP | {"deviceId": 3300001}
     monkeypatch.setattr(g, "connectapi", lambda path, **kw: [dict(nap)])
@@ -1046,20 +1046,20 @@ def test_update_nap_keeps_the_device_and_needs_an_end(writer, monkeypatch):
         datetime(2026, 1, 15, 15, 0, tzinfo=CET),
         datetime(2026, 1, 15, 15, 40, tzinfo=CET),
     )
-    g.update_nap("2026-01-15", "2026-01-15T13:00:00", *new)
+    g.set_nap_window("2026-01-15", "2026-01-15T13:00:00", *new)
     assert calls[-1][2]["json"]["deviceId"] == 3300001
     calls.clear()
     nap = NAP | {"napEndTimestampGMT": None}
     with pytest.raises(ValueError, match="no end time"):
-        g.update_nap("2026-01-15", "2026-01-15T13:00:00", *new)
+        g.set_nap_window("2026-01-15", "2026-01-15T13:00:00", *new)
     assert calls == []
 
 
-def test_update_nap_raises_when_no_nap_starts_there(writer, monkeypatch):
+def test_set_nap_window_raises_when_no_nap_starts_there(writer, monkeypatch):
     g, calls = writer
     monkeypatch.setattr(g, "connectapi", lambda path, **kw: [dict(NAP)])
     with pytest.raises(ValueError, match="no nap on 2026-01-15"):
-        g.update_nap(
+        g.set_nap_window(
             "2026-01-15",
             "2026-01-15T12:00:00",
             datetime(2026, 1, 15, 15, 0, tzinfo=CET),
