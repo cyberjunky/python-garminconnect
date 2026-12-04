@@ -266,6 +266,11 @@ menu_categories = {
                 "desc": "Change sleep start and end of a night (interactive)",
                 "key": "set_sleep_window",
             },
+            "m": {"desc": "Set a sleep note (interactive)", "key": "set_sleep_note"},
+            "n": {
+                "desc": "Delete a sleep note (interactive)",
+                "key": "delete_sleep_note",
+            },
         },
     },
     "3": {
@@ -5598,6 +5603,42 @@ def set_daily_goal_data(api: Garmin) -> None:
         print(f"❌ Error setting goal: {e}")
 
 
+def set_sleep_note_entry(api: Garmin) -> None:
+    """Set the note on a day's sleep after a y/N confirmation."""
+    try:
+        cdate = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        note = input("Sleep note: ").strip()
+        if input(f"Set the sleep note on {cdate}? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.set_sleep_note,
+            cdate,
+            note,
+            method_name="set_sleep_note",
+            api_call_desc=f"api.set_sleep_note('{cdate}', {note!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error setting sleep note: {e}")
+
+
+def delete_sleep_note_entry(api: Garmin) -> None:
+    """Remove the note from a day's sleep after a y/N confirmation."""
+    try:
+        cdate = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        if input(f"Delete the sleep note on {cdate}? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.delete_sleep_note,
+            cdate,
+            method_name="delete_sleep_note",
+            api_call_desc=f"api.delete_sleep_note('{cdate}')",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting sleep note: {e}")
+
+
 def set_sleep_window_data(api: Garmin) -> None:
     """Change when a night's sleep started and ended."""
     try:
@@ -6425,6 +6466,8 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "set_steps_goal": lambda: set_steps_goal_data(api),
             "set_daily_goal": lambda: set_daily_goal_data(api),
             "set_sleep_window": lambda: set_sleep_window_data(api),
+            "set_sleep_note": lambda: set_sleep_note_entry(api),
+            "delete_sleep_note": lambda: delete_sleep_note_entry(api),
             "calendar_note": lambda: calendar_note_data(api),
             "update_blood_pressure": lambda: update_blood_pressure_note_data(api),
             "set_primary_training_device": lambda: set_primary_training_device_data(
