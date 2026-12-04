@@ -478,6 +478,8 @@ class Verifier:
         self.created = 0
         self.deleted = 0
         self.pending: list[Any] = []
+        # Workouts the last run or check could not delete.
+        self.cleanup_failed: list[Any] = []
         self.cache: dict[str, Any] = {"categories": {}, "names": {}}
         if self.cache_path and self.cache_path.exists():
             data = json.loads(self.cache_path.read_text(encoding="utf-8"))
@@ -658,6 +660,7 @@ class Verifier:
 
     def _finish(self) -> None:
         failed = self.cleanup()
+        self.cleanup_failed = failed
         self.log(
             f"Deletion summary: created {self.created} temporary workouts, "
             f"deleted {self.deleted}, failed {len(failed)}"
@@ -861,6 +864,11 @@ def build_rows(
         )
     rows.sort(key=lambda e: (e["category"], e["name"].lower()))
     return rows
+
+
+def _plural(n: int, word: str, plural: str | None = None) -> str:
+    """Return ``n`` with ``word``, or with its plural unless ``n`` is 1."""
+    return f"{n} {word if n == 1 else plural or word + 's'}"
 
 
 def _title(category: str) -> str:
@@ -1068,9 +1076,11 @@ def render(
     """
     cats = sorted({e["category"] for e in exercises} | set(categories or ()))
     n_category_only = sum(1 for e in exercises if not e["exercise"])
-    contains = f"Contains {len(exercises) - n_category_only} exercises"
+    contains = "Contains " + _plural(len(exercises) - n_category_only, "exercise")
     if n_category_only:
-        contains += f" and {n_category_only} category-only entries"
+        contains += " and " + _plural(
+            n_category_only, "category-only entry", "category-only entries"
+        )
     lines = [
         '"""Garmin Connect strength-exercise catalog.',
         "",
@@ -1079,7 +1089,7 @@ def render(
         "Use the ``category`` / ``exercise`` pair with",
         "``create_strength_exercise_step`` / ``create_strength_set``.",
         "",
-        f"{contains} across {len(cats)} categories.",
+        f"{contains} across {_plural(len(cats), 'category', 'categories')}.",
         "Regenerate with ``scripts/generate_exercises.py``.",
         '"""',
         "",
@@ -1152,13 +1162,18 @@ def render(
         "",
         "",
         "def resolve(name: str) -> Exercise | None:",
-        '    """Return the catalog entry for an exact name or display name, or None."""',
-        "    return BY_NAME.get(name) or _BY_DISPLAY_NAME.get(name)",
+        '    """Return the catalog entry for an exact name or display name, or None.',
+        "",
+        "    Runs of whitespace, such as Garmin's non-breaking spaces, match one",
+        "    ordinary space.",
+        '    """',
+        '    key = " ".join(name.split())',
+        "    return BY_NAME.get(key) or _BY_DISPLAY_NAME.get(key)",
         "",
         "",
         "def find(term: str) -> list[Exercise]:",
         '    """Return exercises whose name contains ``term`` (case-insensitive)."""',
-        "    needle = term.lower()",
+        '    needle = " ".join(term.split()).lower()',
         "    return [",
         "        e",
         "        for e in EXERCISES",
@@ -1297,9 +1312,12 @@ def _parser() -> argparse.ArgumentParser:
 
 def _picker_main(path: str, out: Path) -> None:
     exercises = parse(Path(path).read_text(encoding="utf-8"))
+    for row in exercises:
+        row["name"] = " ".join(row["name"].split())
     _refuse_suspect(exercises)
+    unique_names(exercises, load_previous_names(out))
     out.write_text(render(exercises), encoding="utf-8")
-    print(f"Wrote {len(exercises)} exercises to {out}")
+    print(f"Wrote {_plural(len(exercises), 'exercise')} to {out}")
     print("Run `pdm run format` to normalize quoting/formatting.")
 
 
@@ -1345,7 +1363,10 @@ def _check_main(args: argparse.Namespace) -> None:
     except (ValueError, SyntaxError) as e:
         sys.exit(f"--check: cannot read {path}: {e}")
     n_names = sum(len(n) for n in names.values())
-    print(f"Checking {len(categories)} categories and {n_names} exercise names")
+    print(
+        f"Checking {_plural(len(categories), 'category', 'categories')} and "
+        f"{_plural(n_names, 'exercise name')}"
+    )
     api = _login(args)
     verifier = Verifier(
         api, cache_path=args.cache, batch_size=args.batch_size, delay=args.delay
@@ -1359,6 +1380,7 @@ def _check_main(args: argparse.Namespace) -> None:
             "again; use a new --cache file to test everything"
         )
     rejected_cats, rejected = verifier.check(categories, names)
+    leftover = verifier.cleanup_failed
     n_rejected = sum(len(n) for n in rejected.values())
     print(
         f"Categories accepted: {len(categories) - len(rejected_cats)} of "
@@ -1374,6 +1396,11 @@ def _check_main(args: argparse.Namespace) -> None:
             "Garmin no longer accepts part of the catalog; regenerate it with --verify"
         )
     print("Every category and exercise name in the catalog is accepted.")
+    if leftover:
+        sys.exit(
+            f"{_plural(len(leftover), 'temporary workout')} could not be deleted; "
+            "delete them by hand (see the log above)"
+        )
 
 
 def _from_cache_main(args: argparse.Namespace, props: dict[str, str]) -> None:

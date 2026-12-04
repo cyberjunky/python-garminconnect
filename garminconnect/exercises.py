@@ -16329,13 +16329,18 @@ EQUIPMENT_NAMES: dict[str, str] = {
 
 
 def resolve(name: str) -> Exercise | None:
-    """Return the catalog entry for an exact name or display name, or None."""
-    return BY_NAME.get(name) or _BY_DISPLAY_NAME.get(name)
+    """Return the catalog entry for an exact name or display name, or None.
+
+    Runs of whitespace, such as Garmin's non-breaking spaces, match one
+    ordinary space.
+    """
+    key = " ".join(name.split())
+    return BY_NAME.get(key) or _BY_DISPLAY_NAME.get(key)
 
 
 def find(term: str) -> list[Exercise]:
     """Return exercises whose name contains ``term`` (case-insensitive)."""
-    needle = term.lower()
+    needle = " ".join(term.split()).lower()
     return [
         e
         for e in EXERCISES
