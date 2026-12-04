@@ -7,7 +7,7 @@ There are two ways to refresh the catalog.
 (recommended)::
 
     python scripts/generate_exercises.py --fetch
-    python scripts/generate_exercises.py --verify --tokens ~/.garminconnect --i-understand-this-writes --cache verify-cache.json [--metadata DIR]
+    python scripts/generate_exercises.py --verify --tokens ~/.garminconnect-test --i-understand-this-writes --cache verify-cache.json --metadata DIR
 
 ``--fetch`` downloads the exercise translations Garmin Connect publishes
 without a login (``exercise_types.properties``), extracts every candidate
@@ -24,11 +24,26 @@ many workouts on the account, so it needs ``--i-understand-this-writes``;
 use a throwaway test account.  ``--cache`` saves progress so an interrupted
 run resumes where it stopped.
 
+``--check`` tests the catalog as it ships instead of new candidates::
+
+    python scripts/generate_exercises.py --check --tokens ~/.garminconnect-test --i-understand-this-writes
+
+It reads ``garminconnect/exercises.py`` (or ``--catalog PATH``) without
+importing it, checks every category and exercise name the same way as
+``--verify``, deletes every temporary workout, and prints the categories
+and names Garmin no longer accepts.  It never writes the catalog, needs no
+download, and exits with status 1 if anything was rejected, so it can be
+re-run after a Garmin update to find names that changed.
+
+``--check`` and ``--verify`` each upload about 120 workouts and take about
+5 minutes; let them finish so every temporary workout is deleted.
+
 ``--from-cache`` writes the catalog again from a finished run's cache (for
 example to add metadata later) without logging in or uploading anything.
 Every accepted category also gets a category-only row (``exercise`` ``""``).
 
-``--metadata DIR`` optionally adds muscles and equipment.  The Garmin Connect
+``--metadata DIR`` adds muscles and equipment; without it every entry's
+muscle and equipment lists are empty.  The Garmin Connect
 web app loads them from ``Exercises.json`` and ``exerciseToEquipments.json``,
 which need a browser login, so the script never downloads them: save either
 file from the browser's network tab into DIR.
@@ -612,16 +627,44 @@ class Verifier:
             ]
             return valid, rows
         finally:
-            failed = self.cleanup()
+            self._finish()
+
+    def check(
+        self, categories: Iterable[str], names: dict[str, list[str]]
+    ) -> tuple[list[str], dict[str, list[str]]]:
+        """Check an existing catalog; always delete created workouts.
+
+        Returns the rejected categories and, per category, the exercise
+        names that did not read back unchanged.  Names of a rejected
+        category are not uploaded: they are all reported as rejected.
+        """
+        try:
+            cats = list(categories)
+            valid = self.verify_categories(cats)
+            rejected_cats = [c for c in cats if c not in valid]
+            testable = {c: n for c, n in names.items() if c in valid}
+            kept = self.verify_names(testable)
+            rejected: dict[str, list[str]] = {}
+            for category in sorted(names):
+                keep = set(kept.get(category, []))
+                bad = [n for n in names[category] if n not in keep]
+                if bad:
+                    rejected[category] = bad
+            return rejected_cats, rejected
+        finally:
+            self._finish()
+
+    def _finish(self) -> None:
+        failed = self.cleanup()
+        self.log(
+            f"Deletion summary: created {self.created} temporary workouts, "
+            f"deleted {self.deleted}, failed {len(failed)}"
+        )
+        if failed:
             self.log(
-                f"Deletion summary: created {self.created} temporary workouts, "
-                f"deleted {self.deleted}, failed {len(failed)}"
+                "Delete these workouts by hand (named "
+                f"{VERIFY_WORKOUT_NAME!r}): {failed}"
             )
-            if failed:
-                self.log(
-                    "Delete these workouts by hand (named "
-                    f"{VERIFY_WORKOUT_NAME!r}): {failed}"
-                )
 
 
 # --------------------------------------------------------------------------
@@ -742,14 +785,10 @@ def equipment_labels(keys: Iterable[str], props: dict[str, str]) -> dict[str, st
 # --------------------------------------------------------------------------
 
 
-def load_previous_names(path: Path = OUT) -> dict[tuple[str, str], str]:
-    """Return ``{(category, exercise): name}`` from an existing catalog file.
-
-    Reads the ``_RAW`` literal without importing the module.
-    """
-    if not path.exists():
-        return {}
+def _module_literals(path: Path, *names: str) -> dict[str, Any]:
+    """Return the literal values of top-level assignments, without importing."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: dict[str, Any] = {}
     for node in tree.body:
         target: ast.expr | None = None
         value: ast.expr | None = None
@@ -757,10 +796,40 @@ def load_previous_names(path: Path = OUT) -> dict[tuple[str, str], str]:
             target, value = node.target, node.value
         elif isinstance(node, ast.Assign) and len(node.targets) == 1:
             target, value = node.targets[0], node.value
-        if isinstance(target, ast.Name) and target.id == "_RAW" and value:
-            rows = ast.literal_eval(value)
-            return {(r[1], r[2]): r[0] for r in rows}
-    return {}
+        if isinstance(target, ast.Name) and target.id in names and value:
+            found[target.id] = ast.literal_eval(value)
+    return found
+
+
+def load_previous_names(path: Path = OUT) -> dict[tuple[str, str], str]:
+    """Return ``{(category, exercise): name}`` from an existing catalog file.
+
+    Reads the ``_RAW`` literal without importing the module.
+    """
+    if not path.exists():
+        return {}
+    rows = _module_literals(path, "_RAW").get("_RAW") or []
+    return {(r[1], r[2]): r[0] for r in rows}
+
+
+def load_catalog(path: Path = OUT) -> tuple[list[str], dict[str, list[str]]]:
+    """Return the categories and the exercise names per category of a catalog.
+
+    Reads ``CATEGORIES`` and ``_RAW`` without importing the module.
+    Category-only rows (``exercise`` ``""``) add their category but no name.
+    """
+    found = _module_literals(path, "_RAW", "CATEGORIES")
+    if "_RAW" not in found:
+        raise ValueError(f"{path} has no _RAW catalog rows")
+    categories: list[str] = list(found.get("CATEGORIES") or [])
+    names: dict[str, list[str]] = {}
+    for row in found["_RAW"]:
+        category, exercise = row[1], row[2]
+        if category not in categories:
+            categories.append(category)
+        if exercise and exercise not in names.setdefault(category, []):
+            names[category].append(exercise)
+    return categories, names
 
 
 def build_rows(
@@ -1090,6 +1159,22 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     p.add_argument(
+        "--check",
+        action="store_true",
+        help=(
+            "check the shipped catalog (or --catalog) against Garmin the same "
+            "way as --verify, without writing anything; exits 1 if Garmin "
+            "rejects a category or name. Creates and deletes many workouts: "
+            "use a throwaway test account. Requires --tokens and "
+            "--i-understand-this-writes"
+        ),
+    )
+    p.add_argument(
+        "--catalog",
+        default=str(OUT),
+        help="catalog file for --check (default: %(default)s)",
+    )
+    p.add_argument(
         "--from-cache",
         action="store_true",
         help=(
@@ -1109,7 +1194,10 @@ def _parser() -> argparse.ArgumentParser:
         "--i-understand-this-writes",
         dest="confirm_writes",
         action="store_true",
-        help="confirm that --verify may create and delete workouts on the account",
+        help=(
+            "confirm that --verify / --check may create and delete workouts "
+            "on the account"
+        ),
     )
     p.add_argument("--cache", help="JSON file that saves --verify progress")
     p.add_argument(
@@ -1139,21 +1227,29 @@ def _picker_main(path: str, out: Path) -> None:
     print("Run `pdm run format` to normalize quoting/formatting.")
 
 
-def _verify_main(args: argparse.Namespace, props: dict[str, str]) -> None:
+def _require_write_args(args: argparse.Namespace, mode: str) -> None:
     if not args.tokens:
-        sys.exit("--verify needs --tokens PATH (a saved Garmin token store)")
+        sys.exit(f"{mode} needs --tokens PATH (a saved Garmin token store)")
     if not args.confirm_writes:
         sys.exit(
-            "--verify creates and deletes many temporary workouts on the "
+            f"{mode} creates and deletes many temporary workouts on the "
             "account (use a throwaway test account); pass "
             "--i-understand-this-writes to proceed"
         )
-    meta = load_metadata(args.metadata) if args.metadata else None
 
+
+def _login(args: argparse.Namespace) -> Any:
     from garminconnect import Garmin
 
     api = Garmin()
     api.login(args.tokens)
+    return api
+
+
+def _verify_main(args: argparse.Namespace, props: dict[str, str]) -> None:
+    _require_write_args(args, "--verify")
+    meta = load_metadata(args.metadata) if args.metadata else None
+    api = _login(args)
     categories = candidate_categories(props)
     candidates = exercise_candidates(props, categories)
     verifier = Verifier(
@@ -1161,6 +1257,39 @@ def _verify_main(args: argparse.Namespace, props: dict[str, str]) -> None:
     )
     valid, verified = verifier.run(categories, candidates)
     _write_catalog(args, props, meta, valid, verified, len(categories), len(candidates))
+
+
+def _check_main(args: argparse.Namespace) -> None:
+    _require_write_args(args, "--check")
+    path = Path(args.catalog)
+    if not path.exists():
+        sys.exit(f"--check: catalog file not found: {path}")
+    try:
+        categories, names = load_catalog(path)
+    except (ValueError, SyntaxError) as e:
+        sys.exit(f"--check: cannot read {path}: {e}")
+    n_names = sum(len(n) for n in names.values())
+    print(f"Checking {len(categories)} categories and {n_names} exercise names")
+    api = _login(args)
+    verifier = Verifier(
+        api, cache_path=args.cache, batch_size=args.batch_size, delay=args.delay
+    )
+    rejected_cats, rejected = verifier.check(categories, names)
+    n_rejected = sum(len(n) for n in rejected.values())
+    print(
+        f"Categories accepted: {len(categories) - len(rejected_cats)} of "
+        f"{len(categories)}"
+    )
+    print(f"Exercise names kept: {n_names - n_rejected} of {n_names}")
+    if rejected_cats:
+        print("Rejected categories: " + ", ".join(rejected_cats))
+    for category, bad in rejected.items():
+        print(f"Rejected in {category}: " + ", ".join(bad))
+    if rejected_cats or rejected:
+        sys.exit(
+            "Garmin no longer accepts part of the catalog; regenerate it with --verify"
+        )
+    print("Every category and exercise name in the catalog is accepted.")
 
 
 def _from_cache_main(args: argparse.Namespace, props: dict[str, str]) -> None:
@@ -1255,17 +1384,21 @@ def _write_catalog(
 
 def main(argv: list[str] | None = None) -> None:
     args = _parser().parse_args(argv)
-    modes = [args.fetch, args.verify, args.from_cache]
+    modes = [args.fetch, args.verify, args.check, args.from_cache]
     if sum(modes) > 1 or (args.picker and any(modes)):
         sys.exit(
-            "give only one of: a picker HTML file, --fetch, --verify, --from-cache"
+            "give only one of: a picker HTML file, --fetch, --verify, --check, "
+            "--from-cache"
         )
     if args.picker:
         _picker_main(args.picker, Path(args.out))
         return
     if not any(modes):
         _parser().print_usage()
-        sys.exit("give a picker HTML file, --fetch, --verify or --from-cache")
+        sys.exit("give a picker HTML file, --fetch, --verify, --check or --from-cache")
+    if args.check:
+        _check_main(args)
+        return
 
     props = load_properties(args.properties, EXERCISE_TYPES_URL)
     for key, count in summarize(props).items():
