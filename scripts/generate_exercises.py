@@ -33,7 +33,9 @@ importing it, checks every category and exercise name the same way as
 ``--verify``, deletes every temporary workout, and prints the categories
 and names Garmin no longer accepts.  It never writes the catalog, needs no
 download, and exits with status 1 if anything was rejected, so it can be
-re-run after a Garmin update to find names that changed.
+re-run after a Garmin update to find names that changed.  Its ``--cache``
+is only for resuming an interrupted check: results already in the file are
+not tested again, so use a new file for each check.
 
 ``--check`` and ``--verify`` each upload about 120 workouts and take about
 5 minutes; let them finish so every temporary workout is deleted.
@@ -732,7 +734,9 @@ def load_metadata(directory: str | Path) -> dict[tuple[str, str], dict[str, list
     if ex_file.exists():
         data = json.loads(ex_file.read_text(encoding="utf-8"))
         cats = data.get("categories") if isinstance(data, dict) else None
-        for cat, body in (cats or {}).items():
+        if not isinstance(cats, dict):
+            cats = {}
+        for cat, body in cats.items():
             exercises = body.get("exercises") if isinstance(body, dict) else None
             for name, info in (exercises or {}).items():
                 e = entry(cat, name)
@@ -844,7 +848,9 @@ def build_rows(
     """
     rows: list[dict[str, Any]] = []
     for v in verified:
-        label = v["label"].strip()
+        # Collapse runs of whitespace, including Garmin's non-breaking spaces,
+        # so a name can be typed and found with an ordinary space.
+        label = " ".join(v["label"].split())
         rows.append(
             {
                 "name": previous.get((v["category"], v["exercise"]), label),
@@ -859,6 +865,53 @@ def build_rows(
 
 def _title(category: str) -> str:
     return category.replace("_", " ").title()
+
+
+def unique_names(
+    rows: list[dict[str, Any]],
+    previous: dict[tuple[str, str], str],
+    reserved: Iterable[str] = (),
+) -> list[dict[str, Any]]:
+    """Rename rows whose ``name`` is shared, so ``BY_NAME`` finds every row.
+
+    Garmin gives some exercises the same label (a wheelchair variant, or the
+    same move in two categories).  Of rows sharing a name, the one that had
+    that name in the previous catalog keeps it, so existing ``resolve()``
+    calls return the same exercise; otherwise a non-wheelchair row keeps it.
+    The others get `` (Wheelchair)`` or `` (<Category>)`` appended, or
+    `` (<Exercise>)`` if that is taken too.  A name in ``reserved`` (kept by
+    a category-only row) is renamed in every row.  Changes ``rows`` in place.
+    """
+    keep = set(reserved)
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        groups.setdefault(row["name"], []).append(row)
+    taken = set(groups) | keep
+    for name, group in groups.items():
+        first = 0 if name in keep else 1
+        if len(group) <= first:
+            continue
+        group.sort(
+            key=lambda r: (
+                previous.get((r["category"], r["exercise"])) != name,
+                r["exercise"].endswith("_WHEELCHAIR"),
+                r["category"],
+                r["exercise"],
+            )
+        )
+        for row in group[first:]:
+            options = [
+                f"{name} (Wheelchair)"
+                if row["exercise"].endswith("_WHEELCHAIR")
+                else f"{name} ({_title(row['category'])})",
+                f"{name} ({_title(row['exercise'])})",
+            ]
+            new = next((o for o in options if o not in taken), None)
+            if new is None:
+                raise ValueError(f"cannot give {row['exercise']} a unique name")
+            taken.add(new)
+            row["name"] = new
+    return rows
 
 
 def category_rows(
@@ -914,10 +967,29 @@ def catalog_rows(
     skipped because its name is used by a real exercise.
     """
     rows = build_rows(verified, previous)
-    extra, skipped = category_rows(
-        valid, previous, category_labels, (r["name"] for r in rows)
-    )
-    rows += extra
+    # A category-only row gives up its name only to an exercise that had it
+    # in the previous catalog (e.g. CORE/CORE "Core").
+    holders = {
+        r["name"]
+        for r in rows
+        if previous.get((r["category"], r["exercise"])) == r["name"]
+    }
+    extra, skipped = category_rows(valid, previous, category_labels, holders)
+    # It keeps a name it had before (an old generic row such as "Shrug")
+    # over a new exercise with the same label; otherwise the exercise wins.
+    names = {r["name"] for r in rows}
+    reserved = set()
+    kept = []
+    for row in extra:
+        cat = row["category"]
+        if row["name"] in (previous.get((cat, "")), previous.get((cat, cat))):
+            reserved.add(row["name"])
+        elif row["name"] in names:
+            skipped.append(cat)
+            continue
+        kept.append(row)
+    skipped.sort()
+    rows = unique_names(rows, previous, reserved) + kept
     rows.sort(key=lambda e: (e["category"], e["exercise"] != "", e["name"].lower()))
     return rows, skipped
 
@@ -995,6 +1067,10 @@ def render(
     defaults to ``name`` and the muscle/equipment lists to ``[]``.
     """
     cats = sorted({e["category"] for e in exercises} | set(categories or ()))
+    n_category_only = sum(1 for e in exercises if not e["exercise"])
+    contains = f"Contains {len(exercises) - n_category_only} exercises"
+    if n_category_only:
+        contains += f" and {n_category_only} category-only entries"
     lines = [
         '"""Garmin Connect strength-exercise catalog.',
         "",
@@ -1003,7 +1079,7 @@ def render(
         "Use the ``category`` / ``exercise`` pair with",
         "``create_strength_exercise_step`` / ``create_strength_set``.",
         "",
-        f"Contains {len(exercises)} exercises across {len(cats)} categories.",
+        f"{contains} across {len(cats)} categories.",
         "Regenerate with ``scripts/generate_exercises.py``.",
         '"""',
         "",
@@ -1274,6 +1350,14 @@ def _check_main(args: argparse.Namespace) -> None:
     verifier = Verifier(
         api, cache_path=args.cache, batch_size=args.batch_size, delay=args.delay
     )
+    cached = len(verifier.cache["categories"]) + sum(
+        len(n) for n in verifier.cache["names"].values()
+    )
+    if cached:
+        print(
+            f"Reusing {cached} results from {args.cache} without testing them "
+            "again; use a new --cache file to test everything"
+        )
     rejected_cats, rejected = verifier.check(categories, names)
     n_rejected = sum(len(n) for n in rejected.values())
     print(
@@ -1337,6 +1421,15 @@ def _write_catalog(
         if used:
             eq_props = load_properties(args.equipment_properties, EQUIPMENTS_URL)
             equipment_names = equipment_labels(used, eq_props)
+            missing = sorted(used - set(equipment_names))
+            if missing:
+                print(
+                    "No equipment label in Garmin's translations for: "
+                    + ", ".join(missing)
+                    + "; using the title-cased key"
+                )
+                for key in missing:
+                    equipment_names[key] = _title(key)
     _refuse_suspect(rows)
 
     # An old row is still covered if its key or its name survived (generic

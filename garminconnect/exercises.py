@@ -9,7 +9,7 @@ HTTP 400. 53 were accepted.
 The 1936 candidate exercise names were uploaded in batches
 and kept only if they read back unchanged (Garmin stores unknown or
 miscategorized names as an empty string): 1830 passed.
-36 rows are category-only (``exercise`` is ``""``): a step
+38 rows are category-only (``exercise`` is ``""``): a step
 built from one sends an empty exerciseName, which is what Garmin
 stores for a category's generic name (e.g. CARDIO/CARDIO) anyway.
 Muscles and equipment come from the Garmin Connect web app's
@@ -18,7 +18,7 @@ Muscles and equipment come from the Garmin Connect web app's
 Use the ``category`` / ``exercise`` pair with
 ``create_strength_exercise_step`` / ``create_strength_set``.
 
-Contains 1866 exercises across 53 categories.
+Contains 1830 exercises and 38 category-only entries across 53 categories.
 Regenerate with ``scripts/generate_exercises.py``.
 """
 
@@ -299,7 +299,7 @@ _RAW: list[
         ("BAND",),
     ),
     (
-        "Banded Lateral Raise",
+        "Banded Lateral Raise (Wheelchair)",
         "BANDED_EXERCISES",
         "LATERAL_RAISE_WHEELCHAIR",
         "Banded Lateral Raise",
@@ -380,7 +380,7 @@ _RAW: list[
         ("BAND",),
     ),
     (
-        "Banded Pull Apart",
+        "Banded Pull Apart (Wheelchair)",
         "BANDED_EXERCISES",
         "PULL_APART_WHEELCHAIR",
         "Banded Pull Apart",
@@ -3531,7 +3531,7 @@ _RAW: list[
         ("DUMBBELL",),
     ),
     (
-        "Dumbbell Biceps Curl",
+        "Dumbbell Biceps Curl (Wheelchair)",
         "CURL",
         "DUMBBELL_BICEPS_CURL_WHEELCHAIR",
         "Dumbbell Biceps Curl",
@@ -5349,6 +5349,7 @@ _RAW: list[
         ("ABS",),
         ("OTHER",),
     ),
+    ("Lateral Raise", "LATERAL_RAISE", "", "Lateral Raise", (), (), ()),
     (
         "45-degree Cable External Rotation",
         "LATERAL_RAISE",
@@ -5367,7 +5368,15 @@ _RAW: list[
         ("TRAPS",),
         ("DUMBBELL",),
     ),
-    ("Arm Circles", "LATERAL_RAISE", "ARM_CIRCLES", "Arm Circles", (), (), ()),
+    (
+        "Arm Circles (Lateral Raise)",
+        "LATERAL_RAISE",
+        "ARM_CIRCLES",
+        "Arm Circles",
+        (),
+        (),
+        (),
+    ),
     (
         "Bar Muscle-up",
         "LATERAL_RAISE",
@@ -5461,20 +5470,20 @@ _RAW: list[
     (
         "Front Raise",
         "LATERAL_RAISE",
-        "DUMBBELL_FRONT_RAISE_WHEELCHAIR",
-        "Front Raise",
-        ("SHOULDERS",),
-        (),
-        (),
-    ),
-    (
-        "Front Raise",
-        "LATERAL_RAISE",
         "FRONT_RAISE",
         "Front Raise",
         ("SHOULDERS",),
         ("TRAPS", "CHEST"),
         ("DUMBBELL",),
+    ),
+    (
+        "Front Raise (Wheelchair)",
+        "LATERAL_RAISE",
+        "DUMBBELL_FRONT_RAISE_WHEELCHAIR",
+        "Front Raise",
+        ("SHOULDERS",),
+        (),
+        (),
     ),
     (
         "Kipping Ring Dip",
@@ -5486,7 +5495,7 @@ _RAW: list[
         ("RINGS",),
     ),
     (
-        "Lateral Raise",
+        "Lateral Raise (Wheelchair)",
         "LATERAL_RAISE",
         "DUMBBELL_LATERAL_RAISE_WHEELCHAIR",
         "Lateral Raise",
@@ -7078,10 +7087,10 @@ _RAW: list[
         ("BAND",),
     ),
     (
-        "Halfxa0Roll Up",
+        "Half Roll Up",
         "MOVE",
         "HALF_ROLL_UP",
-        "Half\xa0Roll Up",
+        "Half Roll Up",
         ("ABS",),
         ("LOWER_BACK", "SHOULDERS"),
         (),
@@ -7096,7 +7105,7 @@ _RAW: list[
         (),
     ),
     (
-        "Hamstring Stretch",
+        "Hamstring Stretch (Move)",
         "MOVE",
         "HAMSTRING_STRETCH",
         "Hamstring Stretch",
@@ -7215,7 +7224,7 @@ _RAW: list[
         ("BENCH",),
     ),
     (
-        "Piriformis Stretch",
+        "Piriformis Stretch (Move)",
         "MOVE",
         "PIRIFORMIS_STRETCH",
         "Piriformis Stretch",
@@ -10403,7 +10412,7 @@ _RAW: list[
         (),
     ),
     (
-        "Triangle Pose",
+        "Triangle Pose (Wheelchair)",
         "POSE",
         "TRIANGLE_WHEELCHAIR",
         "Triangle Pose",
@@ -11807,7 +11816,7 @@ _RAW: list[
         ("DUMBBELL",),
     ),
     (
-        "Dumbbell Row",
+        "Dumbbell Row (Wheelchair)",
         "ROW",
         "DUMBBELL_ROW_WHEELCHAIR",
         "Dumbbell Row",
@@ -12450,7 +12459,7 @@ _RAW: list[
         ("DUMBBELL",),
     ),
     (
-        "Arnold Press",
+        "Arnold Press (Wheelchair)",
         "SHOULDER_PRESS",
         "ARNOLD_PRESS_WHEELCHAIR",
         "Arnold Press",
@@ -12612,7 +12621,7 @@ _RAW: list[
         ("DUMBBELL",),
     ),
     (
-        "Overhead Dumbbell Press",
+        "Overhead Dumbbell Press (Wheelchair)",
         "SHOULDER_PRESS",
         "OVERHEAD_DUMBBELL_PRESS_WHEELCHAIR",
         "Overhead Dumbbell Press",
@@ -13062,6 +13071,7 @@ _RAW: list[
         ("TRAPS",),
         ("SWISS_BALL", "DUMBBELL"),
     ),
+    ("Shrug", "SHRUG", "", "Shrug", (), (), ()),
     (
         "Barbell Jump Shrug",
         "SHRUG",
@@ -13198,7 +13208,7 @@ _RAW: list[
         ("MACHINE",),
     ),
     (
-        "Shrug",
+        "Shrug (Wheelchair)",
         "SHRUG",
         "DUMBBELL_SHRUG_WHEELCHAIR",
         "Shrug",
@@ -15020,7 +15030,7 @@ _RAW: list[
         ("SHOULDERS", "TRICEPS", "HAMSTRINGS"),
         (),
     ),
-    ("Burpee", "TOTAL_BODY", "BURPEE_WHEELCHAIR", "Burpee", (), (), ()),
+    ("Burpee (Wheelchair)", "TOTAL_BODY", "BURPEE_WHEELCHAIR", "Burpee", (), (), ()),
     (
         "Burpee Box Jump",
         "TOTAL_BODY",
@@ -15633,8 +15643,8 @@ _RAW: list[
         (),
         (),
     ),
+    ("Ankle Lunges", "WARM_UP", "ANKLE_LUNGES", "Ankle Lunges", (), (), ()),
     ("Ankle Stretch", "WARM_UP", "ANKLE_STRETCH", "Ankle Stretch", (), (), ()),
-    ("Anklexa0Lunges", "WARM_UP", "ANKLE_LUNGES", "Ankle\xa0Lunges", (), (), ()),
     ("Arm Circles", "WARM_UP", "ARM_CIRCLES", "Arm Circles", (), (), ()),
     (
         "Back Roll on Foam Roller",
@@ -15645,7 +15655,7 @@ _RAW: list[
         (),
         (),
     ),
-    ("Bear Crawl", "WARM_UP", "BEAR_CRAWL", "Bear Crawl", (), (), ()),
+    ("Bear Crawl (Warm Up)", "WARM_UP", "BEAR_CRAWL", "Bear Crawl", (), (), ()),
     (
         "Bent-over Reach to Sky",
         "WARM_UP",
@@ -15760,7 +15770,7 @@ _RAW: list[
         ("CALVES", "GLUTES"),
         (),
     ),
-    ("Hip Circles", "WARM_UP", "HIP_CIRCLES", "Hip Circles", (), (), ()),
+    ("Hip Circles (Warm Up)", "WARM_UP", "HIP_CIRCLES", "Hip Circles", (), (), ()),
     (
         "Hip Flexor and Quad Stretch",
         "WARM_UP",
@@ -16112,9 +16122,17 @@ _RAW: list[
         (),
         (),
     ),
-    ("Triceps Stretch", "WARM_UP", "TRICEPS_STRETCH", "Triceps Stretch", (), (), ()),
     (
+        "Triceps Stretch (Warm Up)",
+        "WARM_UP",
+        "TRICEPS_STRETCH",
         "Triceps Stretch",
+        (),
+        (),
+        (),
+    ),
+    (
+        "Triceps Stretch (Wheelchair)",
         "WARM_UP",
         "TRICEPS_STRETCH_WHEELCHAIR",
         "Triceps Stretch",
@@ -16132,7 +16150,7 @@ _RAW: list[
         (),
     ),
     (
-        "Upper Back Stretch",
+        "Upper Back Stretch (Wheelchair)",
         "WARM_UP",
         "UPPER_BACK_STRETCH_WHEELCHAIR",
         "Upper Back Stretch",
@@ -16290,6 +16308,7 @@ EQUIPMENT_NAMES: dict[str, str] = {
     "JUMP_ROPE": "Jump Rope",
     "KETTLEBELL": "Kettlebell",
     "MACHINE": "Machine",
+    "MAT": "Mat",
     "MEDICINE_BALL": "Medicine Ball",
     "OTHER": "Other",
     "PACK_WEIGHT": "Pack Weight",
