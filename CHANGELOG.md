@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Fixed
+
+- **`example.py` no longer crashes on a day without data**: Garmin sends the summary keys with null values on such a day, so printing the calories raised `TypeError`. Missing values now print as 0 and a missing resting heart rate as n/a. The example also takes "today" from the Garmin profile's timezone (`api.today()`), like the library does, instead of the machine's date.
+
 ## [0.3.21] - 2026-11-28
 
 ### Added
