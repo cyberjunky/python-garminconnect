@@ -2308,6 +2308,37 @@ _CONSENT_DECLINED = {
 }
 
 
+# The file upload endpoint wraps the same refusal in an import result (the
+# account's ids are replaced with placeholders).
+_UPLOAD_CONSENT_DECLINED = {
+    "detailedImportResult": {
+        "uploadId": "",
+        "uploadUuid": None,
+        "owner": 12345,
+        "fileSize": "",
+        "processingTime": 1,
+        "creationDate": "2026-12-04 17:26:13.468 GMT",
+        "ipAddress": None,
+        "fileName": None,
+        "report": None,
+        "successes": [],
+        "failures": [
+            {
+                "internalId": None,
+                "externalId": None,
+                "messages": [
+                    {
+                        "code": 1,
+                        "content": " User explicitly revoked consent for "
+                        "uploading files",
+                    }
+                ],
+            }
+        ],
+    }
+}
+
+
 class TestGearActivityHttpResponses:
     """Exercise gear retrieval through the native HTTP error handling path."""
 
@@ -2406,6 +2437,18 @@ class TestGearActivityHttpResponses:
         assert exc_info.value.response is response
         assert exc_info.value.reason_code == 2
 
+    def test_upload_activity_412_has_reason_code(self, tmp_path):
+        tcx = tmp_path / "run.tcx"
+        tcx.write_text("<TrainingCenterDatabase/>", encoding="utf-8")
+        g, response = self._garmin_response(412, _UPLOAD_CONSENT_DECLINED)
+        with (
+            patch.object(g.client._api_session, "request", return_value=response),
+            pytest.raises(garminconnect.GarminConnectConsentRequiredError) as exc_info,
+        ):
+            g.upload_activity(str(tcx))
+        assert exc_info.value.reason_code == 1
+        assert "revoked consent" in str(exc_info.value)
+
     @pytest.mark.parametrize(
         ("body", "reason_code"),
         [(_CONSENT_NEVER_ANSWERED, 2), (_CONSENT_DECLINED, 1)],
@@ -2463,7 +2506,12 @@ class TestHttpErrorMapping:
 
     @pytest.mark.parametrize(
         ("body", "reason_code"),
-        [(_CONSENT_NEVER_ANSWERED, 2), (_CONSENT_DECLINED, 1)],
+        [
+            (_CONSENT_NEVER_ANSWERED, 2),
+            (_CONSENT_DECLINED, 1),
+            (_UPLOAD_CONSENT_DECLINED, 1),
+        ],
+        ids=["never-answered", "declined", "upload-declined"],
     )
     def test_412_reason_code_is_parsed(self, monkeypatch, body, reason_code):
         c = self._client(monkeypatch, _FakeResp(412, body))
@@ -2483,8 +2531,25 @@ class TestHttpErrorMapping:
             _FakeResp(412, {"reasonCode": 2.0}),
             _FakeResp(412, {"reasonCode": None}),
             _FakeResp(412, {"reasonCode": True}),
+            _FakeResp(412, {"detailedImportResult": {"failures": []}}),
+            _FakeResp(412, {"detailedImportResult": {"failures": "x"}}),
+            _FakeResp(
+                412,
+                {"detailedImportResult": {"failures": [{"messages": [{"code": "1"}]}]}},
+            ),
         ],
-        ids=["not-json", "list", "missing", "str", "float", "null", "bool"],
+        ids=[
+            "not-json",
+            "list",
+            "missing",
+            "str",
+            "float",
+            "null",
+            "bool",
+            "upload-no-failures",
+            "upload-bad-failures",
+            "upload-str-code",
+        ],
     )
     def test_412_reason_code_none_when_unusable(self, monkeypatch, resp):
         c = self._client(monkeypatch, resp)
