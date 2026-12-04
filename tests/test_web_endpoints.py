@@ -12,8 +12,10 @@ import requests
 
 from garminconnect import (
     Garmin,
+    GarminConnectAuthenticationError,
     GarminConnectConnectionError,
     GarminConnectInvalidFileFormatError,
+    GarminConnectTooManyRequestsError,
 )
 
 
@@ -821,6 +823,27 @@ def test_set_tracked_lifestyle_behaviors(writer, monkeypatch):
     with pytest.raises(GarminConnectConnectionError):
         g.set_tracked_lifestyle_behaviors([3])
     assert len(calls) == sent
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        GarminConnectAuthenticationError("token rejected"),
+        GarminConnectTooManyRequestsError("rate limited"),
+    ],
+)
+def test_profile_reload_keeps_auth_and_rate_limit_errors(writer, monkeypatch, error):
+    g, calls = writer
+    g.profile_id = None
+
+    def fail():
+        raise error
+
+    monkeypatch.setattr(g, "_load_social_profile", fail)
+    with pytest.raises(type(error)) as exc_info:
+        g.set_tracked_lifestyle_behaviors([3])
+    assert exc_info.value is error
+    assert calls == []
 
 
 def test_log_lifestyle_behavior(writer, monkeypatch):

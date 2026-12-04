@@ -790,6 +790,13 @@ class GarminBase:
         if self.profile_id is None:
             try:
                 self._load_social_profile()
+            except (
+                GarminConnectAuthenticationError,
+                GarminConnectTooManyRequestsError,
+            ):
+                # Already classified: the caller must see a rejected token or
+                # a rate limit as such, not as a connection error.
+                raise
             except Exception as e:
                 raise GarminConnectConnectionError(
                     "Could not load the Garmin social profile, so the profile "
