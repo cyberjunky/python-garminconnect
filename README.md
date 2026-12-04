@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **288 API methods** organized into **16 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **294 API methods** organized into **16 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,13 +52,13 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 366 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 372 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 8 methods (basic user info, settings)
-- **Daily Health & Activity**: 24 methods (today's health data plus daily calories, resting HR and sleep ranges, editing when a night started and ended, sleep notes)
+- **Daily Health & Activity**: 28 methods (today's health data plus daily calories, resting HR and sleep ranges, adding and editing a night of sleep, sleep notes, naps)
 - **Advanced Health Metrics**: 35 methods (fitness metrics, HRV, VO2, FTP range, training readiness, training zones, running tolerance, training load balance, daily training status, activity training load)
-- **Historical Data & Trends**: 29 methods (date range queries, weekly aggregates)
+- **Historical Data & Trends**: 31 methods (date range queries, weekly aggregates, sleep scores)
 - **Activities & Workouts**: 39 methods (comprehensive activity, workout management, typed workout uploads including strength and swim CSS targets, in-place edit, scheduling, push to device, import, activity type/subtype filtering, earliest-upcoming-workout lookup, activity photos: list, add and remove)
 - **Body Composition & Weight**: 11 methods (weight tracking, body composition)
 - **Goals & Achievements**: 24 methods (challenges, badges, goals)
@@ -139,7 +139,7 @@ python3 ./demo.py      # comprehensive demo (288 API methods)
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-366 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+372 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (22)</summary>
 
@@ -170,13 +170,16 @@ python3 ./demo.py      # comprehensive demo (288 API methods)
 
 </details>
 
-<details><summary><b>Daily health & wellness</b> (78)</summary>
+<details><summary><b>Daily health & wellness</b> (84)</summary>
 
 | Method | Description |
 | --- | --- |
 | `add_hydration_data(value_in_ml, timestamp=None, cdate=None)` | Log a hydration intake in ml (negative values subtract). |
 | `add_jetlag_trip(start_date, end_date, flights)` | Create a Jet Lag Adviser trip. |
+| `add_nap(nap_start, nap_end)` | Add a nap. |
+| `create_sleep_window(cdate, sleep_start, sleep_end)` | Add a night of sleep to a day that has none. |
 | `delete_jetlag_trip(trip_id)` | Delete a Jet Lag Adviser trip. |
+| `delete_nap(cdate, nap_start)` | Delete a nap. |
 | `delete_sleep_note(cdate)` | Remove the note from a day's sleep. |
 | `download_health_snapshot(requested_date)` | Download the Health Snapshot ZIP file for a calendar date. |
 | `download_health_snapshot_session(cdate, snapshot_uuid)` | Download one Health Snapshot session as a FIT file. |
@@ -229,6 +232,8 @@ python3 ./demo.py      # comprehensive demo (288 API methods)
 | `get_rhr_day(cdate)` | Return resting heart rate data for 'cdate' format 'YYYY-MM-DD'. |
 | `get_sleep_daily(start, end)` | Fetch daily sleep summaries for 'start' and 'end' format 'YYYY-MM-DD'. |
 | `get_sleep_data(cdate)` | Return sleep data for 'cdate' format 'YYYY-MM-DD'. |
+| `get_sleep_scores_daily(start, end)` | Return the sleep score of each day from `start` to `end`. |
+| `get_sleep_scores_weekly(end=None, weeks=4)` | Return the average sleep score of each of `weeks` weeks up to `end`. |
 | `get_sleep_stats_overall(start, end)` | Return overall sleep statistics (averages) for a date range. |
 | `get_sleep_stats_weekly(end=None, weeks=52)` | Return weekly sleep statistics (`overallStats` + per-week values). |
 | `get_spo2_data(cdate)` | Return available SpO2 data 'cdate' format 'YYYY-MM-DD'. |
@@ -252,6 +257,7 @@ python3 ./demo.py      # comprehensive demo (288 API methods)
 | `set_sleep_window(cdate, sleep_start, sleep_end)` | Change when the night recorded for a day started and ended. |
 | `set_steps_goal(steps, cdate=None)` | Set a manual daily step goal, or return to the device's automatic goal. |
 | `update_jetlag_trip(trip_id, start_date, end_date, flights)` | Replace a Jet Lag Adviser trip. |
+| `update_nap(cdate, current_start, nap_start, nap_end)` | Move a nap to new start and end times. |
 
 </details>
 

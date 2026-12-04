@@ -815,3 +815,239 @@ def test_sleep_note_rejects_bad_input_without_request(writer, call, args):
     with pytest.raises(ValueError):
         getattr(g, call)(*args)
     assert calls == []
+
+
+CET = timezone(timedelta(hours=1))  # Europe/Amsterdam, the writer's profile, in winter
+
+
+def test_set_sleep_window_local_times_follow_the_profile_timezone(writer, monkeypatch):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: {"id": 7})
+    # The same instants given in UTC: Garmin shows them in the profile's
+    # timezone, so the local timestamps are the Amsterdam wall clock.
+    g.set_sleep_window(
+        "2026-01-15",
+        datetime(2026, 1, 14, 22, 30, tzinfo=timezone.utc),
+        datetime(2026, 1, 15, 6, 0, tzinfo=timezone.utc),
+    )
+    sent = calls[-1][2]["json"]
+    assert sent["sleepStartTimestampGMT"] == 1768429800000  # 22:30 UTC
+    assert sent["sleepStartTimestampLocal"] == 1768433400000  # 23:30 Amsterdam
+    assert sent["sleepEndTimestampLocal"] == 1768460400000  # 07:00 Amsterdam
+
+
+@pytest.mark.parametrize("call", ["set_sleep_window", "create_sleep_window"])
+def test_sleep_window_rejects_long_windows_and_wrong_day(writer, monkeypatch, call):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: {"id": 7})
+    start = datetime(2026, 1, 14, 23, 30, tzinfo=CET)
+    for cdate, end, match in (
+        ("2026-01-15", start + timedelta(hours=24), "shorter than 24 hours"),
+        ("2026-01-14", datetime(2026, 1, 15, 7, 0, tzinfo=CET), "day you wake up"),
+        # 00:30 UTC on the 15th is still the 15th in Amsterdam, not the 14th.
+        (
+            "2026-01-14",
+            datetime(2026, 1, 15, 0, 30, tzinfo=timezone.utc),
+            r"day you wake up \(2026-01-15\)",
+        ),
+    ):
+        with pytest.raises(ValueError, match=match):
+            getattr(g, call)(cdate, start, end)
+    assert calls == []
+
+
+def test_create_sleep_window_posts_the_web_app_body(writer, monkeypatch):
+    g, calls = writer
+    reads = []
+
+    def fake_get(path, **kw):
+        reads.append((path, kw))
+        # No night yet: Garmin answers a record of nulls.
+        return {"id": None} if len(reads) == 1 else {"id": 1768429800000}
+
+    monkeypatch.setattr(g, "connectapi", fake_get)
+    out = g.create_sleep_window(
+        "2026-01-15",
+        datetime(2026, 1, 14, 23, 30, tzinfo=CET),
+        datetime(2026, 1, 15, 7, 0, tzinfo=CET),
+    )
+    assert reads[0] == (
+        "/sleep-service/sleep/dailySleep",
+        {"params": {"date": "2026-01-15"}},
+    )
+    assert calls[-1][:2] == ("POST", "/sleep-service/sleep/dailySleep")
+    assert calls[-1][2]["json"] == {
+        "calendarDate": "2026-01-15",
+        "sleepStartTimestampGMT": 1768429800000,
+        "sleepEndTimestampGMT": 1768456800000,
+        "sleepTimeSeconds": 27000,
+        "napTimeSeconds": 0,
+        "sleepWindowConfirmed": True,
+        "userProfilePK": 4242,
+        "sleepWindowConfirmationType": "manually_confirmed",
+    }
+    assert reads[1] == reads[0]  # read back after the write
+    assert out == {"id": 1768429800000}
+
+
+def test_create_sleep_window_refuses_a_day_with_sleep(writer, monkeypatch):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: {"id": 1768429800000})
+    with pytest.raises(ValueError, match="already has sleep"):
+        g.create_sleep_window(
+            "2026-01-15",
+            datetime(2026, 1, 14, 23, 30, tzinfo=CET),
+            datetime(2026, 1, 15, 7, 0, tzinfo=CET),
+        )
+    assert calls == []
+
+
+def test_add_nap_sends_gmt_times_and_minute_offsets(writer, monkeypatch):
+    g, calls = writer
+    out = g.add_nap(
+        datetime(2026, 1, 15, 14, 0, tzinfo=CET),
+        datetime(2026, 1, 15, 14, 45, tzinfo=CET),
+    )
+    assert calls[-1][:2] == ("POST", "/sleep-service/sleep/nap")
+    body = calls[-1][2]["json"]
+    assert body == {
+        "calendarDate": "2026-01-15",
+        "userProfilePK": 4242,
+        "napTimeSec": 2700,
+        "napStartTimestampGMT": "2026-01-15T13:00:00.0",
+        "napEndTimestampGMT": "2026-01-15T13:45:00.0",
+        "napStartTimeOffset": 60,
+        "napEndTimeOffset": 60,
+        "napSource": 2,
+    }
+    assert out == body  # Garmin echoes the saved nap
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        (datetime(2026, 1, 15, 14, 0), datetime(2026, 1, 15, 14, 45)),  # naive
+        (
+            datetime(2026, 1, 15, 14, 0, tzinfo=CET),
+            datetime(2026, 1, 15, 14, 4, tzinfo=CET),
+        ),  # under 5 minutes
+        (
+            datetime(2026, 1, 15, 12, 0, tzinfo=CET),
+            datetime(2026, 1, 15, 15, 1, tzinfo=CET),
+        ),  # over 3 hours
+        (
+            datetime(2026, 1, 15, 14, 45, tzinfo=CET),
+            datetime(2026, 1, 15, 14, 0, tzinfo=CET),
+        ),  # reversed
+        ("2026-01-15T14:00:00+01:00", datetime(2026, 1, 15, 14, 45, tzinfo=CET)),
+    ],
+)
+def test_add_nap_rejects_bad_times_without_request(writer, start, end):
+    g, calls = writer
+    with pytest.raises(ValueError):
+        g.add_nap(start, end)
+    assert calls == []
+
+
+NAP = {
+    "userProfilePK": 4242,
+    "deviceId": None,
+    "calendarDate": "2026-01-15",
+    "napTimeSec": 1800,
+    "napStartTimestampGMT": "2026-01-15T13:00:00",
+    "napEndTimestampGMT": "2026-01-15T13:30:00",
+    "napFeedback": None,
+    "napSource": None,
+    "napStartTimeOffset": 60,
+    "napEndTimeOffset": 60,
+    "createTimestampGMT": "2026-01-15T13:31:00.123",
+}
+
+
+@pytest.mark.parametrize(
+    "current_start",
+    ["2026-01-15T13:00:00", datetime(2026, 1, 15, 14, 0, tzinfo=CET)],
+)
+def test_update_nap_reads_the_nap_and_puts_new_times(
+    writer, monkeypatch, current_start
+):
+    g, calls = writer
+    reads = []
+
+    def fake_get(path, **kw):
+        reads.append(path)
+        return [dict(NAP)]
+
+    monkeypatch.setattr(g, "connectapi", fake_get)
+    assert (
+        g.update_nap(
+            "2026-01-15",
+            current_start,
+            datetime(2026, 1, 15, 15, 0, tzinfo=CET),
+            datetime(2026, 1, 15, 15, 40, tzinfo=CET),
+        )
+        is not None  # the fake echoes the body; Garmin itself answers 204
+    )
+    assert reads == ["/sleep-service/sleep/naps/2026-01-15"]
+    assert calls[-1][:2] == (
+        "PUT",
+        # the nap's old start and end, 13:00 and 13:30 GMT
+        "/sleep-service/sleep/nap/2026-01-15/1768482000000/1768483800000",
+    )
+    assert calls[-1][2]["json"] == NAP | {
+        "napTimeSec": 2400,
+        "napStartTimestampGMT": "2026-01-15T14:00:00.0",
+        "napEndTimestampGMT": "2026-01-15T14:40:00.0",
+    }
+
+
+def test_update_nap_raises_when_no_nap_starts_there(writer, monkeypatch):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: [dict(NAP)])
+    with pytest.raises(ValueError, match="no nap on 2026-01-15"):
+        g.update_nap(
+            "2026-01-15",
+            "2026-01-15T12:00:00",
+            datetime(2026, 1, 15, 15, 0, tzinfo=CET),
+            datetime(2026, 1, 15, 15, 40, tzinfo=CET),
+        )
+    assert calls == []
+
+
+def test_delete_nap(writer):
+    g, calls = writer
+    assert g.delete_nap("2026-01-15", "2026-01-15T13:00:00") is None
+    assert calls[-1][:2] == (
+        "DELETE",
+        "/sleep-service/sleep/nap/2026-01-15/1768482000000",
+    )
+    g.delete_nap("2026-01-15", datetime(2026, 1, 15, 14, 0, tzinfo=CET))
+    assert calls[-1][1].endswith("/1768482000000")
+    for bad in ("13:00", "2026-01-15 13:00", None, 1768482000000):
+        with pytest.raises(ValueError):
+            g.delete_nap("2026-01-15", bad)
+    with pytest.raises(ValueError):
+        g.delete_nap("15.01.2026", "2026-01-15T13:00:00")
+    assert len(calls) == 2
+
+
+def test_sleep_scores(monkeypatch):
+    g = Garmin()
+    seen = []
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: seen.append(path) or [])
+    monkeypatch.setattr(g, "today", lambda: date(2026, 1, 15))
+    assert g.get_sleep_scores_daily("2026-01-01", "2026-01-15") == []
+    g.get_sleep_scores_weekly()
+    g.get_sleep_scores_weekly("2026-01-10", 12)
+    assert seen == [
+        "/sleep-service/stats/daily/sleep/score/2026-01-01/2026-01-15",
+        "/sleep-service/stats/weekly/sleep/score/2026-01-15/4",
+        "/sleep-service/stats/weekly/sleep/score/2026-01-10/12",
+    ]
+    for bad in (
+        lambda: g.get_sleep_scores_daily("2026-01-15", "2026-01-01"),
+        lambda: g.get_sleep_scores_weekly("2026-01-10", 0),
+    ):
+        with pytest.raises(ValueError):
+            bad()
+    assert len(seen) == 3
