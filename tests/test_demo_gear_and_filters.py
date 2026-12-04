@@ -98,3 +98,10 @@ def test_create_gear_no_success_message_when_request_fails(monkeypatch, capsys):
     demo.create_gear_data(api)
 
     assert "✅ Gear created!" not in capsys.readouterr().out
+
+
+def test_no_category_option_uses_the_back_key():
+    # Inside a category "q" returns to the main menu, so an option on "q"
+    # could never be chosen.
+    for category in demo.menu_categories.values():
+        assert "q" not in category["options"]

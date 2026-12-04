@@ -282,23 +282,23 @@ menu_categories = {
                 "desc": "Clear a lifestyle behavior log for today (interactive)",
                 "key": "clear_lifestyle_behavior_log",
             },
-            "q": {
+            "r": {
                 "desc": "Create a custom lifestyle behavior (interactive)",
                 "key": "create_lifestyle_behaviors",
             },
-            "r": {
+            "s": {
                 "desc": "Rename a custom lifestyle behavior (interactive)",
                 "key": "update_lifestyle_behavior",
             },
-            "s": {
+            "t": {
                 "desc": "Delete a custom lifestyle behavior (interactive)",
                 "key": "delete_lifestyle_behaviors",
             },
-            "t": {
+            "u": {
                 "desc": "Get lifestyle auto-logging setting",
                 "key": "get_lifestyle_auto_logging",
             },
-            "u": {
+            "v": {
                 "desc": "Turn lifestyle auto-logging on or off (interactive)",
                 "key": "set_lifestyle_auto_logging",
             },
@@ -5287,18 +5287,19 @@ def log_lifestyle_behavior_entry(api: Garmin) -> None:
             else:
                 raw = input("Amount (1-25, Enter = none): ").strip()
                 amount = int(raw) if raw else None
-        if not _confirm(f"Log '{behavior.get('name')}' for {_today()}?"):
+        day = _today()
+        if not _confirm(f"Log '{behavior.get('name')}' for {day}?"):
             return
         call_and_display(
             api.log_lifestyle_behavior,
             behavior_id,
-            _today(),
+            day,
             logged=logged,
             amount=amount,
             sub_type_amounts=sub_type_amounts,
             method_name="log_lifestyle_behavior",
             api_call_desc=(
-                f"api.log_lifestyle_behavior({behavior_id}, '{_today()}', "
+                f"api.log_lifestyle_behavior({behavior_id}, '{day}', "
                 f"logged={logged}, amount={amount}, "
                 f"sub_type_amounts={sub_type_amounts})"
             ),
@@ -5314,16 +5315,15 @@ def clear_lifestyle_behavior_log_entry(api: Garmin) -> None:
         if not behavior:
             return
         behavior_id = behavior["behaviourId"]
-        if not _confirm(f"Clear today's log of '{behavior.get('name')}'?"):
+        day = _today()
+        if not _confirm(f"Clear the {day} log of '{behavior.get('name')}'?"):
             return
         call_and_display(
             api.clear_lifestyle_behavior_log,
             behavior_id,
-            _today(),
+            day,
             method_name="clear_lifestyle_behavior_log",
-            api_call_desc=(
-                f"api.clear_lifestyle_behavior_log({behavior_id}, '{_today()}')"
-            ),
+            api_call_desc=f"api.clear_lifestyle_behavior_log({behavior_id}, '{day}')",
         )
     except Exception as e:
         print(f"❌ Error clearing behavior log: {e}")
