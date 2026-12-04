@@ -1,8 +1,13 @@
 """Tests for example.py's summary output."""
 
 import datetime as dt
+import logging
 
-import example
+_logger = logging.getLogger("garminconnect")
+_level = _logger.level
+import example  # noqa: E402  (sets the library logger to CRITICAL on import)
+
+_logger.setLevel(_level)  # keep the import from muting the rest of the tests
 
 
 class _FakeAPI:

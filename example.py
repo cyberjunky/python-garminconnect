@@ -166,7 +166,9 @@ def main():
     success, hr, err = safe_api_call(api.get_heart_rates, today)
     if success and hr:
         resting = hr.get("restingHeartRate")
-        print(f"Resting HR  : {resting} bpm" if resting else "Resting HR  : n/a")
+        print(
+            "Resting HR  : n/a" if resting is None else f"Resting HR  : {resting} bpm"
+        )
     elif err:
         print(f"Could not fetch heart rate: {err}")
 
