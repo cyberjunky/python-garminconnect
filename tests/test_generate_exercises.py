@@ -1244,3 +1244,138 @@ def test_check_warns_when_reusing_a_cache(gen, tmp_path, monkeypatch, capsys):
         str(cache),
     )
     assert "Reusing 1 results" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------
+# Review fixes: line endings, whitespace, reserved names, stale cache,
+# leftover workouts and equipment labels
+# --------------------------------------------------------------------------
+
+
+def test_parse_properties_splits_only_java_line_endings(gen):
+    # A form feed is separator whitespace in .properties, not a line break.
+    props = gen.parse_properties("SQUAT_A=\fAir Squat\r\nB=1\rC=2\n")
+    assert props == {"SQUAT_A": "Air Squat", "B": "1", "C": "2"}
+
+
+def test_category_and_previous_names_get_whitespace_cleanup(gen, tmp_path):
+    rows, _ = gen.category_rows(["INDOOR_ROW"], {}, {"INDOOR_ROW": "Indoor \xa0Row"})
+    assert rows[0]["name"] == rows[0]["display_name"] == "Indoor Row"
+    old = tmp_path / "old.py"
+    old.write_text('_RAW: list = [("Half\\xa0Roll  Up", "C", "E")]\n', encoding="utf-8")
+    assert gen.load_previous_names(old) == {("C", "E"): "Half Roll Up"}
+
+
+def test_exercise_suffix_never_takes_a_category_row_name(gen):
+    verified = [
+        {
+            "category": "HIP_STABILITY",
+            "exercise": "HIP_CIRCLES",
+            "label": "Hip Circles",
+        },
+        {"category": "WARM_UP", "exercise": "HIP_CIRCLES", "label": "Hip Circles"},
+    ]
+    labels = {"OTHER": "Hip Circles (Warm Up)"}
+    rows, _ = gen.catalog_rows(["OTHER"], verified, {}, labels)
+    names = [r["name"] for r in rows]
+    assert len(names) == len(set(names))
+    assert "Hip Circles (Warm Up)" in names  # still the category-only row
+    by_name = {r["name"]: (r["category"], r["exercise"]) for r in rows}
+    assert by_name["Hip Circles (Warm Up)"] == ("OTHER", "")
+
+
+def test_rows_from_cache_ignores_stale_categories(gen):
+    props = gen.parse_properties(CACHE_PROPS + "PULL_UP_WIDE_GRIP=Wide grip\n")
+    cache = _cache_for(CACHE_PROPS + "PULL_UP_WIDE_GRIP=Wide grip\n", gen)
+    # An older cache still accepts a category the file no longer declares,
+    # with a verdict for the key split the other way.
+    cache["categories"]["PULL_UP_WIDE"] = True
+    cache["names"]["PULL_UP_WIDE"] = {"GRIP": False}
+    valid, verified, _ = gen.rows_from_cache(cache, props)
+    assert "PULL_UP_WIDE" not in valid
+    assert ("PULL_UP", "WIDE_GRIP") in {
+        (v["category"], v["exercise"]) for v in verified
+    }
+
+
+def test_verify_main_exits_1_when_workouts_are_left_behind(
+    gen, tmp_path, monkeypatch, capsys
+):
+    src = tmp_path / "p.properties"
+    src.write_text(
+        "category_type_PULL_UP=Pull Up\nPULL_UP_LAT_PULLDOWN=Lat pulldown\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "exercises.py"
+    api = FakeApi({"PULL_UP"}, {"PULL_UP": {"LAT_PULLDOWN"}})
+    api.login = lambda tokens: None
+
+    def refuse_delete(workout_id):
+        raise RuntimeError("delete refused")
+
+    api.delete_workout = refuse_delete
+    import garminconnect
+
+    monkeypatch.setattr(garminconnect, "Garmin", lambda: api)
+    with pytest.raises(SystemExit) as exc_info:
+        gen.main(
+            [
+                "--verify",
+                "--tokens",
+                "tok",
+                "--i-understand-this-writes",
+                "--properties",
+                str(src),
+                "--delay",
+                "0",
+                "--out",
+                str(out),
+            ]
+        )
+    assert "could not be deleted" in str(exc_info.value)
+    # The catalog is still written: the verdicts are valid.
+    assert _load_rendered(out.read_text(encoding="utf-8")).resolve("Lat pulldown")
+
+
+def test_equipment_labels_that_look_like_session_data_are_refused(gen, tmp_path):
+    src = tmp_path / "p.properties"
+    src.write_text(CACHE_PROPS, encoding="utf-8")
+    cache = tmp_path / "cache.json"
+    cache.write_text(json.dumps(_cache_for(CACHE_PROPS, gen)))
+    meta = tmp_path / "meta"
+    meta.mkdir()
+    (meta / "exerciseToEquipments.json").write_text(
+        json.dumps(
+            [
+                {
+                    "exerciseCategoryKey": "PULL_UP",
+                    "exercisesInCategory": [
+                        {"exerciseKey": "LAT_PULLDOWN", "equipmentKeys": ["CABLE"]}
+                    ],
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    eq = tmp_path / "eq.properties"
+    eq.write_text("equipment_type_CABLE=user@example.com\n", encoding="utf-8")
+    out = tmp_path / "exercises.py"
+    with pytest.raises(SystemExit) as exc_info:
+        gen.main(
+            [
+                "--from-cache",
+                "--cache",
+                str(cache),
+                "--properties",
+                str(src),
+                "--metadata",
+                str(meta),
+                "--equipment-properties",
+                str(eq),
+                "--out",
+                str(out),
+            ]
+        )
+    message = str(exc_info.value)
+    assert "CABLE" in message and "example.com" not in message
+    assert not out.exists()

@@ -18,11 +18,14 @@ Garmin rejects a strength workout whose step has an unknown ``category``
 with HTTP 400, but silently stores an unknown (or wrongly categorized)
 exercise name as ``""``.  So each category is uploaded alone in a temporary
 workout, and the names of the accepted categories are uploaded in batches;
-a name is kept only if it reads back unchanged.  Every workout the script
-creates is deleted again, even when the run fails.  This creates and deletes
+a name is kept only if it reads back unchanged.  The script deletes every
+workout it creates again, even when the run fails; any it cannot delete are
+printed, and the run exits with an error, so delete those by hand.  This
+creates and deletes
 many workouts on the account, so it needs ``--i-understand-this-writes``;
 use a throwaway test account.  ``--cache`` saves progress so an interrupted
-run resumes where it stopped.
+run resumes where it stopped; use a new file for each refresh, because
+results already in the cache are not tested again.
 
 ``--check`` tests the catalog as it ships instead of new candidates::
 
@@ -243,7 +246,9 @@ def _unescape_properties(text: str) -> str:
 def _logical_lines(text: str) -> Iterator[str]:
     """Yield .properties logical lines, joining backslash continuations."""
     buf = ""
-    for raw in text.splitlines():
+    # Java ends lines only at CR, LF or CRLF; str.splitlines() would also
+    # split at a form feed, which .properties treats as whitespace.
+    for raw in re.split(r"\r\n|\r|\n", text):
         line = raw.lstrip() if buf else raw
         if not buf and (not line.strip() or line.lstrip()[:1] in "#!"):
             continue
@@ -816,7 +821,8 @@ def load_previous_names(path: Path = OUT) -> dict[tuple[str, str], str]:
     if not path.exists():
         return {}
     rows = _module_literals(path, "_RAW").get("_RAW") or []
-    return {(r[1], r[2]): r[0] for r in rows}
+    # Same whitespace cleanup as the labels, so resolve() can find them.
+    return {(r[1], r[2]): " ".join(r[0].split()) for r in rows}
 
 
 def load_catalog(path: Path = OUT) -> tuple[list[str], dict[str, list[str]]]:
@@ -944,7 +950,7 @@ def category_rows(
     rows: list[dict[str, Any]] = []
     skipped: list[str] = []
     for cat in sorted(set(categories)):
-        label = (labels.get(cat) or "").strip()
+        label = " ".join((labels.get(cat) or "").split())
         name = (
             previous.get((cat, "")) or previous.get((cat, cat)) or label or _title(cat)
         )
@@ -997,7 +1003,9 @@ def catalog_rows(
             continue
         kept.append(row)
     skipped.sort()
-    rows = unique_names(rows, previous, reserved) + kept
+    # Exercise suffixes must not reuse any kept category-only row's name.
+    taken = reserved | {row["name"] for row in kept}
+    rows = unique_names(rows, previous, taken) + kept
     rows.sort(key=lambda e: (e["category"], e["exercise"] != "", e["name"].lower()))
     return rows, skipped
 
@@ -1017,7 +1025,9 @@ def rows_from_cache(
         raise ValueError(
             f"categories not in the cache: {sorted(missing)}; run --verify"
         )
-    valid = sorted(c for c, ok in tested_cats.items() if ok)
+    # Like --verify, split keys only by the categories the file declares now,
+    # not by stale categories that are still in an older cache.
+    valid = sorted(c for c in candidate_categories(props) if tested_cats.get(c))
     verified: list[dict[str, str]] = []
     untested = 0
     candidates = 0
@@ -1351,6 +1361,11 @@ def _verify_main(args: argparse.Namespace, props: dict[str, str]) -> None:
     )
     valid, verified = verifier.run(categories, candidates)
     _write_catalog(args, props, meta, valid, verified, len(categories), len(candidates))
+    if verifier.cleanup_failed:
+        sys.exit(
+            f"{_plural(len(verifier.cleanup_failed), 'temporary workout')} could "
+            "not be deleted; delete them by hand (see the log above)"
+        )
 
 
 def _check_main(args: argparse.Namespace) -> None:
@@ -1458,6 +1473,15 @@ def _write_catalog(
                 for key in missing:
                     equipment_names[key] = _title(key)
     _refuse_suspect(rows)
+    suspect_equipment = sorted(
+        k for k, v in equipment_names.items() if SUSPECT.search(v)
+    )
+    if suspect_equipment:
+        # Name only the keys: the labels are the text we refuse to write.
+        sys.exit(
+            "refusing to write: equipment labels for "
+            f"{', '.join(suspect_equipment)} look like session data"
+        )
 
     # An old row is still covered if its key or its name survived (generic
     # rows such as CARDIO/CARDIO live on as category-only rows).
