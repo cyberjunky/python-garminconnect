@@ -1099,6 +1099,35 @@ class HealthMixin(GarminBase):
         self.client.put("connectapi", f"{url}/{sleep_id}", json=payload)
         return self.connectapi(url, params=params)
 
+    def set_sleep_note(self, cdate: str, note: str) -> Any:
+        """Set the note on a day's sleep.
+
+        PUT /sleep-service/sleep/dailySleep/{date}/note ``{"userNote"}``;
+        Garmin echoes the body. An empty string sets an empty note. Read the
+        note back with ``get_sleep_data(cdate)["dailySleepDTO"]["userNote"]``.
+        A note on a day without sleep was not tried.
+        """
+        cdate = _validate_date_format(cdate, "cdate")
+        if not isinstance(note, str):
+            raise ValueError("note must be a string")
+        url = f"{self.garmin_connect_sleep_service_url}/sleep/dailySleep/{cdate}/note"
+        logger.debug("Setting sleep note for %s", cdate)
+        return self._json_or_none(
+            self.client.put("connectapi", url, json={"userNote": note})
+        )
+
+    def delete_sleep_note(self, cdate: str) -> Any:
+        """Remove the note from a day's sleep.
+
+        DELETE /sleep-service/sleep/dailySleep/{date}/note; Garmin answers 204
+        and ``get_sleep_data(cdate)["dailySleepDTO"]["userNote"]`` reads back
+        null. Only the note is removed: a sleep entry itself cannot be deleted.
+        """
+        cdate = _validate_date_format(cdate, "cdate")
+        url = f"{self.garmin_connect_sleep_service_url}/sleep/dailySleep/{cdate}/note"
+        logger.debug("Deleting sleep note for %s", cdate)
+        return self._json_or_none(self.client.delete("connectapi", url))
+
     def get_naps(
         self, cdate: str | None = None, include_overlaps: bool = True
     ) -> list[dict[str, Any]]:

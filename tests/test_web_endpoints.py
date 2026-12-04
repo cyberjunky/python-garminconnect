@@ -784,3 +784,34 @@ def test_upload_dog_photo_sends_photo_part(writer, monkeypatch, tmp_path):
     monkeypatch.setattr(g.client, "post", fail)
     with pytest.raises(requests.ConnectionError):
         g.upload_dog_photo(4242, str(photo))
+
+
+def test_sleep_note_set_and_delete(writer):
+    g, calls = writer
+    assert g.set_sleep_note("2026-11-25", "Late coffee") == {"userNote": "Late coffee"}
+    assert calls[-1][:2] == ("PUT", "/sleep-service/sleep/dailySleep/2026-11-25/note")
+    assert calls[-1][2]["json"] == {"userNote": "Late coffee"}
+    g.set_sleep_note("2026-11-25", "")
+    assert calls[-1][2]["json"] == {"userNote": ""}
+    assert g.delete_sleep_note("2026-11-25") is None
+    assert calls[-1][:2] == (
+        "DELETE",
+        "/sleep-service/sleep/dailySleep/2026-11-25/note",
+    )
+    assert "json" not in calls[-1][2]
+
+
+@pytest.mark.parametrize(
+    ("call", "args"),
+    [
+        ("set_sleep_note", ("2026-11-25", None)),
+        ("set_sleep_note", ("2026-11-25", 5)),
+        ("set_sleep_note", ("2026/11/25", "x")),
+        ("delete_sleep_note", ("2026-02-30",)),
+    ],
+)
+def test_sleep_note_rejects_bad_input_without_request(writer, call, args):
+    g, calls = writer
+    with pytest.raises(ValueError):
+        getattr(g, call)(*args)
+    assert calls == []

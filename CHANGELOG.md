@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **Sleep notes can be written**: `set_sleep_note(cdate, note)` and `delete_sleep_note(cdate)` set and remove the note on a day's sleep (`PUT`/`DELETE /sleep-service/sleep/dailySleep/{date}/note`), as the web app's sleep page does. Read the note back from `get_sleep_data(cdate)["dailySleepDTO"]["userNote"]`. Both were checked live by reading the day back.
+
 ## [0.3.21] - 2026-11-28
 
 ### Added
