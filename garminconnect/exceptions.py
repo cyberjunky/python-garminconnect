@@ -29,7 +29,8 @@ class GarminConnectConsentRequiredError(GarminConnectConnectionError):
     tested. ``reason_code`` is the reason code from Garmin's reply (``reasonCode``,
     or the failure message's ``code`` for file uploads): 1 when the account
     owner declined, 2 when they never answered, or None when the reply has no
-    such number (then the 412 may not be about consent).
+    such number (then the 412 may not be about consent). For file uploads only
+    code 1 has been seen; code 2 there is assumed to match.
     Grant consent with ``grant_upload_consent()`` (or by agreeing in Garmin
     Connect) and check it with ``has_upload_consent()``.
 
