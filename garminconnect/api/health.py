@@ -15,6 +15,9 @@ from ._common import (
     _coerce_positive_id,
     _fmt_ts,
     _lifestyle_behavior_body,
+    _lifestyle_behavior_name,
+    _lifestyle_measurement_type,
+    _lifestyle_sleep_related,
     _validate_date_format,
     _validate_date_range,
     _validate_id_list,
@@ -561,6 +564,10 @@ class HealthMixin(GarminBase):
         ``updateTimestamp`` (local time). For a ``QUANTITY`` behavior pass
         ``amount``, or ``sub_type_amounts`` as ``{subTypeId: amount}`` for one
         with sub-types (Alcohol, caffeine). Amounts are integers from 1 to 25.
+        The behavior's ``measurementType`` and ``subTypes`` from
+        :meth:`get_lifestyle_behaviors` say which of these fit; they are not
+        looked up here, so an amount for a yes/no behavior or a sub-type id
+        of another behavior goes to Garmin as given.
         Garmin answers with an empty body. The entry only shows in
         :meth:`get_lifestyle_logging_data` if the behavior is tracked on that
         date (see :meth:`set_tracked_lifestyle_behaviors`).
@@ -663,27 +670,35 @@ class HealthMixin(GarminBase):
         PUT /lifestylelogging-service/behaviours/{behaviourId} with
         ``{"measurementType", "name", "sleepRelated"}``. The current values
         are read with :meth:`get_lifestyle_behaviors` and only the given
-        arguments change. Only custom behaviors (category starting with
+        arguments change; only those are validated, so a stored value this
+        library does not know is sent back unchanged. Only custom behaviors (category starting with
         ``CUSTOM``) are accepted; editing a built-in one was not tried.
         """
         behavior_id = _coerce_positive_id(behavior_id, "behavior_id")
         if name is None and measurement_type is None and sleep_related is None:
             raise ValueError("nothing to change")
-        current = self._custom_lifestyle_behaviors([behavior_id])[0]
-        payload = _lifestyle_behavior_body(
-            current.get("name") if name is None else name,
-            (
-                current.get("measurementType")
-                if measurement_type is None
-                else measurement_type
-            ),
-            (
-                bool(current.get("sleepRelated"))
-                if sleep_related is None
-                else sleep_related
-            ),
-            "behavior",
+        label = "behavior"
+        new_name = None if name is None else _lifestyle_behavior_name(name, label)
+        new_type = (
+            None
+            if measurement_type is None
+            else _lifestyle_measurement_type(measurement_type, label)
         )
+        new_sleep = (
+            None
+            if sleep_related is None
+            else _lifestyle_sleep_related(sleep_related, label)
+        )
+        current = self._custom_lifestyle_behaviors([behavior_id])[0]
+        payload = {
+            "measurementType": (
+                current.get("measurementType") if new_type is None else new_type
+            ),
+            "name": current.get("name") if new_name is None else new_name,
+            "sleepRelated": (
+                bool(current.get("sleepRelated")) if new_sleep is None else new_sleep
+            ),
+        }
         url = f"{self.garmin_connect_lifestyle_behaviors_url}/{behavior_id}"
         logger.debug("Updating lifestyle behavior %s", behavior_id)
         return self.client.put("connectapi", url, json=payload, api=True)
