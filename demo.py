@@ -5278,9 +5278,11 @@ def log_lifestyle_behavior_entry(api: Garmin) -> None:
             if behavior.get("subTypes"):
                 sub_type_amounts = {}
                 for sub in behavior["subTypes"]:
-                    raw = input(f"Amount of {sub.get('name')} (1-25, Enter = 0): ")
+                    raw = input(f"Amount of {sub.get('name')} (1-25, Enter = skip): ")
                     if raw.strip():
                         sub_type_amounts[sub["subTypeId"]] = int(raw)
+                if not sub_type_amounts:
+                    print("No amounts given: logging it as yes without amounts")
                 sub_type_amounts = sub_type_amounts or None
             else:
                 raw = input("Amount (1-25, Enter = none): ").strip()

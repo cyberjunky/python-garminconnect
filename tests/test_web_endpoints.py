@@ -954,7 +954,21 @@ def test_update_lifestyle_behavior(writer, monkeypatch):
         g.update_lifestyle_behavior(1, name="x")
     with pytest.raises(ValueError):
         g.update_lifestyle_behavior(101, measurement_type="COUNT")
+    with pytest.raises(ValueError, match="name"):
+        g.update_lifestyle_behavior(101, name="  ")
     assert len(calls) == sent
+
+
+def test_update_lifestyle_behavior_keeps_unknown_stored_values(writer, monkeypatch):
+    g, calls = writer
+    stored = [{**b, "measurementType": "DURATION"} for b in _BEHAVIORS]
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: stored)
+    g.update_lifestyle_behavior(101, name="Yoga")
+    assert calls[-1][2]["json"] == {
+        "name": "Yoga",
+        "measurementType": "DURATION",
+        "sleepRelated": False,
+    }
 
 
 def test_delete_lifestyle_behaviors(writer, monkeypatch):

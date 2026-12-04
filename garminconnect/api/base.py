@@ -784,8 +784,8 @@ class GarminBase:
     def _require_profile_id(self) -> int:
         """Return profile_id, reloading the profile if unset.
 
-        Some writes must name the account's profile id in the body, so one
-        reload is attempted before giving up.
+        Some write payloads must name the user's profile, so one reload is
+        attempted before giving up rather than sending a body without it.
         """
         if self.profile_id is None:
             try:
