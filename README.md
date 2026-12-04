@@ -253,11 +253,11 @@ python3 ./demo.py      # comprehensive demo (288 API methods)
 | `get_weekly_steps(end, weeks=52)` | Fetch weekly steps aggregates. |
 | `get_weekly_stress(end, weeks=52)` | Fetch weekly stress aggregates. |
 | `get_weekly_wellness_stats(start, end, metric_ids=None)` | Return weekly wellness metrics (default: resting heart rate, id 60). |
+| `set_nap_window(cdate, current_start, nap_start, nap_end)` | Move a nap to new start and end times. |
 | `set_sleep_note(cdate, note)` | Set the note on a day's sleep. |
 | `set_sleep_window(cdate, sleep_start, sleep_end)` | Change when the night recorded for a day started and ended. |
 | `set_steps_goal(steps, cdate=None)` | Set a manual daily step goal, or return to the device's automatic goal. |
 | `update_jetlag_trip(trip_id, start_date, end_date, flights)` | Replace a Jet Lag Adviser trip. |
-| `update_nap(cdate, current_start, nap_start, nap_end)` | Move a nap to new start and end times. |
 
 </details>
 
