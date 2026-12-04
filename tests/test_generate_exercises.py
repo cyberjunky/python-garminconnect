@@ -985,3 +985,207 @@ def test_check_refuses_without_confirmation(gen, tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc_info:
         gen.main(["--check", "--verify"])
     assert "only one of" in str(exc_info.value)
+
+
+# --------------------------------------------------------------------------
+# Unique names
+# --------------------------------------------------------------------------
+
+
+def _row(category, exercise, name):
+    return {
+        "name": name,
+        "category": category,
+        "exercise": exercise,
+        "display_name": name,
+    }
+
+
+def test_unique_names_keeps_previous_holder_and_suffixes_others(gen):
+    rows = [
+        _row("ROW", "DUMBBELL_ROW_WHEELCHAIR", "Dumbbell Row"),
+        _row("ROW", "DUMBBELL_ROW", "Dumbbell Row"),
+        _row("WARM_UP", "HIP_CIRCLES", "Hip Circles"),
+        _row("HIP_STABILITY", "HIP_CIRCLES", "Hip Circles"),
+        _row("POSE", "TRIANGLE_WHEELCHAIR", "Triangle Pose"),
+        _row("POSE", "TRIANGLE", "Triangle Pose"),
+    ]
+    previous = {
+        ("ROW", "DUMBBELL_ROW"): "Dumbbell Row",
+        ("HIP_STABILITY", "HIP_CIRCLES"): "Hip Circles",
+    }
+    gen.unique_names(rows, previous)
+    names = {(r["category"], r["exercise"]): r["name"] for r in rows}
+    assert names == {
+        ("ROW", "DUMBBELL_ROW"): "Dumbbell Row",
+        ("ROW", "DUMBBELL_ROW_WHEELCHAIR"): "Dumbbell Row (Wheelchair)",
+        ("HIP_STABILITY", "HIP_CIRCLES"): "Hip Circles",
+        ("WARM_UP", "HIP_CIRCLES"): "Hip Circles (Warm Up)",
+        # No previous holder: the non-wheelchair row keeps the name.
+        ("POSE", "TRIANGLE"): "Triangle Pose",
+        ("POSE", "TRIANGLE_WHEELCHAIR"): "Triangle Pose (Wheelchair)",
+    }
+    # Garmin's label is kept as the display name.
+    assert {r["display_name"] for r in rows} == {
+        "Dumbbell Row",
+        "Hip Circles",
+        "Triangle Pose",
+    }
+
+
+def test_unique_names_falls_back_to_exercise_suffix(gen):
+    rows = [
+        _row("WARM_UP", "STRETCH_TRICEPS", "Triceps Stretch"),
+        _row("WARM_UP", "TRICEPS_STRETCH", "Triceps Stretch"),
+        _row("WARM_UP", "OTHER_TRICEPS", "Triceps Stretch"),
+    ]
+    gen.unique_names(rows, {("WARM_UP", "STRETCH_TRICEPS"): "Triceps Stretch"})
+    # The rest are renamed in key order; once "(Warm Up)" is taken the
+    # exercise key is used.
+    assert {r["exercise"]: r["name"] for r in rows} == {
+        "STRETCH_TRICEPS": "Triceps Stretch",
+        "OTHER_TRICEPS": "Triceps Stretch (Warm Up)",
+        "TRICEPS_STRETCH": "Triceps Stretch (Triceps Stretch)",
+    }
+
+
+def test_catalog_rows_keep_old_generic_name_over_new_label(gen):
+    # The old catalog had a generic SHRUG/SHRUG row named "Shrug"; Garmin
+    # now labels a wheelchair variant "Shrug" too.
+    verified = [
+        {"category": "SHRUG", "exercise": "BARBELL_SHRUG", "label": "Barbell Shrug"},
+        {
+            "category": "SHRUG",
+            "exercise": "DUMBBELL_SHRUG_WHEELCHAIR",
+            "label": "Shrug",
+        },
+    ]
+    rows, skipped = gen.catalog_rows(
+        ["SHRUG"], verified, {("SHRUG", "SHRUG"): "Shrug"}, {"SHRUG": "Shrug"}
+    )
+    names = {(r["category"], r["exercise"]): r["name"] for r in rows}
+    assert names[("SHRUG", "")] == "Shrug"
+    assert names[("SHRUG", "DUMBBELL_SHRUG_WHEELCHAIR")] == "Shrug (Wheelchair)"
+    assert skipped == []
+    assert len({r["name"] for r in rows}) == len(rows)
+
+
+def test_build_rows_collapses_garmin_whitespace(gen):
+    rows = gen.build_rows(
+        [
+            {
+                "category": "CORE",
+                "exercise": "HALF_ROLL_UP",
+                "label": "Half\xa0Roll  Up ",
+            }
+        ],
+        {},
+    )
+    assert rows[0]["name"] == rows[0]["display_name"] == "Half Roll Up"
+
+
+def test_shipped_catalog_names_are_unique():
+    from garminconnect import exercises
+
+    assert len(exercises.BY_NAME) == len(exercises.EXERCISES)
+    row = exercises.resolve("Dumbbell Row")
+    assert (row["category"], row["exercise"]) == ("ROW", "DUMBBELL_ROW")
+    wheelchair = exercises.resolve("Dumbbell Row (Wheelchair)")
+    assert wheelchair["exercise"] == "DUMBBELL_ROW_WHEELCHAIR"
+    assert exercises.resolve("Shrug")["exercise"] == ""
+    assert exercises.resolve("Half Roll Up")["exercise"] == "HALF_ROLL_UP"
+    used = {k for e in exercises.EXERCISES for k in e["equipment"]}
+    assert used <= set(exercises.EQUIPMENT_NAMES)
+
+
+# --------------------------------------------------------------------------
+# Smaller fixes
+# --------------------------------------------------------------------------
+
+
+def test_render_counts_category_only_rows_separately(gen):
+    text = gen.render(
+        [
+            {"name": "Squat", "category": "SQUAT", "exercise": ""},
+            {"name": "Back Squat", "category": "SQUAT", "exercise": "BACK_SQUAT"},
+        ]
+    )
+    assert "Contains 1 exercises and 1 category-only entries" in text
+    text = gen.render([{"name": "Back Squat", "category": "SQUAT", "exercise": "B"}])
+    assert "Contains 1 exercises across 1 categories." in text
+
+
+def test_load_metadata_skips_non_dict_categories(gen, tmp_path):
+    (tmp_path / "Exercises.json").write_text(
+        json.dumps({"categories": ["SQUAT"]}), encoding="utf-8"
+    )
+    assert gen.load_metadata(tmp_path) == {}
+
+
+def test_missing_equipment_label_falls_back_to_key(gen, tmp_path, capsys):
+    src = tmp_path / "p.properties"
+    src.write_text(CACHE_PROPS, encoding="utf-8")
+    cache = tmp_path / "cache.json"
+    cache.write_text(json.dumps(_cache_for(CACHE_PROPS, gen)))
+    meta = tmp_path / "meta"
+    meta.mkdir()
+    (meta / "exerciseToEquipments.json").write_text(
+        json.dumps(
+            [
+                {
+                    "exerciseCategoryKey": "PULL_UP",
+                    "exercisesInCategory": [
+                        {
+                            "exerciseKey": "LAT_PULLDOWN",
+                            "equipmentKeys": ["CABLE_MACHINE", "MAT"],
+                        }
+                    ],
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    eq = tmp_path / "eq.properties"
+    eq.write_text("equipment_type_CABLE_MACHINE=Cable Machine\n", encoding="utf-8")
+    out = tmp_path / "exercises.py"
+    gen.main(
+        [
+            "--from-cache",
+            "--cache",
+            str(cache),
+            "--properties",
+            str(src),
+            "--metadata",
+            str(meta),
+            "--equipment-properties",
+            str(eq),
+            "--out",
+            str(out),
+        ]
+    )
+    assert "No equipment label" in capsys.readouterr().out
+    mod = _load_rendered(out.read_text(encoding="utf-8"))
+    assert mod.EQUIPMENT_NAMES == {"CABLE_MACHINE": "Cable Machine", "MAT": "Mat"}
+
+
+def test_check_warns_when_reusing_a_cache(gen, tmp_path, monkeypatch, capsys):
+    cache = tmp_path / "check.json"
+    cache.write_text(
+        json.dumps({"categories": {"SQUAT": True}, "names": {}}), encoding="utf-8"
+    )
+    api = FakeApi(
+        {"SQUAT", "PLANK", "EMPTY"},
+        {"SQUAT": {"BACK_SQUAT", "OLD_SQUAT"}, "PLANK": {"PLANK"}},
+    )
+    _run_check(
+        gen,
+        monkeypatch,
+        tmp_path,
+        api,
+        "--tokens",
+        "t",
+        "--i-understand-this-writes",
+        "--cache",
+        str(cache),
+    )
+    assert "Reusing 1 results" in capsys.readouterr().out
