@@ -615,6 +615,10 @@ def test_render_keeps_public_api_and_adds_metadata(gen):
     assert mod.resolve("Back Squat")["exercise"] == "BACK_SQUAT"
     assert mod.resolve("Barbell back squat")["exercise"] == "BACK_SQUAT"
     assert mod.resolve("nope") is None
+    # Garmin's labels may hold non-breaking or repeated spaces.
+    assert mod.resolve("Back\xa0Squat")["exercise"] == "BACK_SQUAT"
+    assert mod.resolve(" Barbell  back squat ")["exercise"] == "BACK_SQUAT"
+    assert [e["name"] for e in mod.find("back\xa0squat")] == ["Back Squat"]
     assert [e["name"] for e in mod.find("squat")] == ["Back Squat"]
     assert [e["name"] for e in mod.find("barbell")] == ["Back Squat"]
     plank = mod.resolve("Plank")
@@ -645,6 +649,24 @@ def test_picker_mode_still_writes_catalog(gen, tmp_path, monkeypatch):
         "secondary_muscles": [],
         "equipment": [],
     }
+
+
+def test_picker_mode_gives_every_row_a_unique_name(gen, tmp_path, monkeypatch):
+    html_file = tmp_path / "picker.html"
+    html_file.write_text(
+        '<li data-category-key="SQUAT" data-exercise-key="LUNGE">'
+        "<span>Lunge</span></li>"
+        '<li data-category-key="LUNGE" data-exercise-key="LUNGE">'
+        "<span>Lunge</span></li>"
+        '<li data-category-key="PLANK" data-exercise-key="HALF_ROLL_UP">'
+        "<span>Half\xa0Roll  Up</span></li>",
+        encoding="utf-8",
+    )
+    out = tmp_path / "exercises.py"
+    gen.main([str(html_file), "--out", str(out)])
+    mod = _load_rendered(out.read_text(encoding="utf-8"))
+    assert sorted(mod.BY_NAME) == ["Half Roll Up", "Lunge", "Lunge (Squat)"]
+    assert len(mod.BY_NAME) == len(mod.EXERCISES)
 
 
 def test_previous_names_read_old_and_new_format(gen, tmp_path):
@@ -969,6 +991,32 @@ def test_check_main_exits_1_when_garmin_rejects_part(
     assert api.workouts == {}
 
 
+def test_check_main_exits_1_when_workouts_are_left_behind(
+    gen, tmp_path, monkeypatch, capsys
+):
+    api = FakeApi(
+        {"SQUAT", "PLANK", "EMPTY"},
+        {"SQUAT": {"BACK_SQUAT", "OLD_SQUAT"}, "PLANK": {"PLANK"}},
+    )
+
+    def refuse_delete(workout_id):
+        raise RuntimeError("delete refused")
+
+    api.delete_workout = refuse_delete
+    with pytest.raises(SystemExit) as exc_info:
+        _run_check(
+            gen,
+            monkeypatch,
+            tmp_path,
+            api,
+            "--tokens",
+            "t",
+            "--i-understand-this-writes",
+        )
+    assert "could not be deleted" in str(exc_info.value)
+    assert "Every category and exercise name" in capsys.readouterr().out
+
+
 def test_check_refuses_without_confirmation(gen, tmp_path, monkeypatch):
     import garminconnect
 
@@ -1110,9 +1158,16 @@ def test_render_counts_category_only_rows_separately(gen):
             {"name": "Back Squat", "category": "SQUAT", "exercise": "BACK_SQUAT"},
         ]
     )
-    assert "Contains 1 exercises and 1 category-only entries" in text
+    assert "Contains 1 exercise and 1 category-only entry" in text
     text = gen.render([{"name": "Back Squat", "category": "SQUAT", "exercise": "B"}])
-    assert "Contains 1 exercises across 1 categories." in text
+    assert "Contains 1 exercise across 1 category." in text
+    text = gen.render(
+        [
+            {"name": "A", "category": "SQUAT", "exercise": "A"},
+            {"name": "B", "category": "PLANK", "exercise": "B"},
+        ]
+    )
+    assert "Contains 2 exercises across 2 categories." in text
 
 
 def test_load_metadata_skips_non_dict_categories(gen, tmp_path):
