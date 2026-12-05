@@ -302,6 +302,10 @@ menu_categories = {
                 "desc": "Turn lifestyle auto-logging on or off (interactive)",
                 "key": "set_lifestyle_auto_logging",
             },
+            "w": {
+                "desc": "Lifestyle logging completion per day from '{month_start}' to '{today}'",
+                "key": "get_lifestyle_logging_stats",
+            },
         },
     },
     "3": {
@@ -6236,6 +6240,9 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "create_lifestyle_behaviors": lambda: create_lifestyle_behavior_entry(api),
             "update_lifestyle_behavior": lambda: update_lifestyle_behavior_entry(api),
             "delete_lifestyle_behaviors": lambda: delete_lifestyle_behavior_entry(api),
+            "get_lifestyle_logging_stats": _web(
+                api, "get_lifestyle_logging_stats", lambda: (_month_ago(), _today())
+            ),
             "get_lifestyle_auto_logging": lambda: call_and_display(
                 api.get_lifestyle_auto_logging,
                 method_name="get_lifestyle_auto_logging",

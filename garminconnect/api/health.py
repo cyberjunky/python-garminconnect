@@ -3,7 +3,7 @@
 import math
 import numbers
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from ..exceptions import GarminConnectAuthenticationError, GarminConnectConnectionError
@@ -516,6 +516,25 @@ class HealthMixin(GarminBase):
         url = f"{self.garmin_connect_lifestyle_behaviors_url}/{cdate}"
         logger.debug("Requesting lifestyle behaviors")
 
+        return self.connectapi(url)
+
+    def get_lifestyle_logging_stats(self, start: str, end: str) -> dict[str, Any]:
+        """Return how many tracked behaviors were logged on each day of a range.
+
+        GET /lifestylelogging-service/behaviours/stats/{start}/{end}. Each
+        entry of ``completionStats`` has ``calendarDate``, ``totalTracking``
+        (behaviors tracked that day) and ``completedTracking`` (how many of
+        them were logged). Days Garmin has no lifestyle data for are left
+        out, so match entries by ``calendarDate``. Garmin accepts at most 31
+        days between ``start`` and ``end``; a longer range raises
+        ``ValueError`` before any request.
+        """
+        start, end = _validate_date_range(start, end)
+        span = date.fromisoformat(end) - date.fromisoformat(start)
+        if span.days > 31:
+            raise ValueError("end can be at most 31 days after start")
+        url = f"{self.garmin_connect_lifestyle_behaviors_url}/stats/{start}/{end}"
+        logger.debug("Requesting lifestyle logging stats %s to %s", start, end)
         return self.connectapi(url)
 
     def set_tracked_lifestyle_behaviors(
