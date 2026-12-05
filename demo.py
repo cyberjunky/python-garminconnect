@@ -502,6 +502,10 @@ menu_categories = {
                 "key": "get_available_metrics",
             },
             "t": {"desc": "One-rep-max estimates (strength)", "key": "get_one_rep_max"},
+            "v": {
+                "desc": "Strength totals per exercise and day, last 30 days",
+                "key": "get_exercise_stats",
+            },
         },
     },
     "5": {
@@ -6481,6 +6485,9 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 api, "get_available_metrics", lambda: (_month_ago(), _today())
             ),
             "get_one_rep_max": _web(api, "get_one_rep_max"),
+            "get_exercise_stats": _web(
+                api, "get_exercise_stats", lambda: (_month_ago(), _today())
+            ),
             "get_glucose_data": _web(api, "get_glucose_data", lambda: (_today(),)),
             "get_daily_stats": _web(
                 api, "get_daily_stats", lambda: (_week_ago(), _today(), "STEPS")
