@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **Strength progress per exercise**: new `get_exercise_stats()` returns, per day or per month, the sets, reps, volume and heaviest weight of each exercise in your strength workouts (or another set-based activity type such as HIIT). It is the request behind the strength reports of the Garmin Connect mobile app, tested live on a test account.
+
 ## [0.3.21] - 2026-11-28
 
 ### Added
