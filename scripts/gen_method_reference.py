@@ -38,6 +38,7 @@ SECTIONS = {
     "womens_health": "Women's health",
     "golf": "Golf",
     "dogs": "Dogs",
+    "nutrition": "Nutrition",
 }
 
 MAX_OPTIONAL_SHOWN = 3

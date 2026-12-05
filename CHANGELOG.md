@@ -7,6 +7,16 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **Foods can be searched and looked up**: new `search_foods()`, `get_food_autocomplete()`, `lookup_food_by_barcode()` and `parse_food_description()` (free text such as "2 eggs and toast") query Garmin's food database. The region and language default to the ones in the user's nutrition settings. `get_recent_foods()` lists recently logged foods, `get_nutrition_meals_range()` the meal definitions over a date range and `get_weekly_calorie_summary()` calories per week for the last 52 weeks (the only window Garmin accepts). Reference data comes from `get_nutrition_metadata()`, `get_nutrition_countries_and_languages()`, `get_micronutrient_guidance()` and `get_custom_food_serving_units()`. All are in the new `Nutrition` section of the method reference and in `demo.py` (Nutrition, menu g).
+
+- **Foods can be logged, changed, copied, moved and removed**: new `log_food()`, `update_food_log()`, `delete_food_logs()`, `quick_add_food()` (calories without a food), `copy_food_logs()` and `move_food_logs()` send the requests the web app's food log sends. `recognize_food_image()` returns the foods Garmin finds in a meal photo, as the mobile app's photo logging does. `update_nutrition_meals()` changes meal names, time windows and goals, `update_nutrition_settings()` the calorie and macro goals, and `calculate_nutrition_goals()` returns Garmin's recommended goals without saving them.
+
+- **Custom foods, custom meals and favorites can be managed**: new `create_custom_food()`, `update_custom_food()` and `delete_custom_food()` (one serving with calories and any of the nutrients in `CUSTOM_FOOD_NUTRIENTS`), with `get_custom_foods()` and `get_custom_food()` to read them. `create_custom_meal()`, `update_custom_meal()` and `delete_custom_meal()` build meals from foods in Garmin's database or your custom foods, `get_custom_meals()` and `get_custom_meal()` read them, and `log_custom_meal()` logs every food of a meal at once, as the web app does. `add_favorite_food()`, `remove_favorite_food()`, `set_custom_meal_favorite()` and `get_nutrition_favorites()` manage favorites, and `upload_nutrition_image()` and `delete_nutrition_image()` add and remove the photo of a custom food or meal. All send the requests the Garmin Connect web app sends; in `demo.py` (Nutrition, options m to C).
+
 ## [0.3.21] - 2026-11-28
 
 ### Added
