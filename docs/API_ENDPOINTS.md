@@ -35,10 +35,12 @@ clock.
 | `get_running_economy(cdate=None)` | `GET /metrics-service/metrics/runningeconomy/latest/{date}` | Empty without a capable device. | yes (empty) |
 | `get_running_economy_range(start, end, aggregation="daily")` | `GET /metrics-service/metrics/runningeconomy/{daily\|weekly}?startDate&endDate` | | yes (empty) |
 | `get_stamina_curve(cdate=None, sport_type="running")` | `GET /metrics-service/metrics/stamina-curve/latest?calendarDate&sportType` | | yes (empty) |
+| `get_stamina_curve_change(start, end)` | `GET /metrics-service/metrics/stamina-curve/earliest-and-latest?startDate&endDate` | From the mobile app. Empty dict (204) when the range has no curve. | yes (empty) |
+| `get_manual_stress_levels(start, end)` | `GET /metrics-service/metrics/manualstresslevel/daily/{start}/{end}` | From the mobile app: stress levels logged by hand, `calendarDate` and `manualStressLevel`. | yes (empty) |
 | `get_endurance_score(start, end=None, aggregation="weekly")` | `GET /metrics-service/metrics/endurancescore/stats?startDate&endDate&aggregation` | Existing method; `aggregation` (`daily`/`weekly`) is new. | yes |
 
 Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2}`
-(date semantics unclear) and the internal `manualstresslevel` path.
+(date semantics unclear).
 
 ## Biometrics (`biometric-service`, `userprofile-service/biometric`)
 
@@ -115,6 +117,10 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_naps(cdate=None, include_overlaps=True)` | `GET /sleep-service/sleep/naps/{date}?includeOverlaps` | | yes (empty) |
 | `get_sleep_stats_weekly(end=None, weeks=52)` | `GET /sleep-service/stats/sleep/weekly/{end}/{weeks}` | | yes |
 | `get_sleep_stats_overall(start, end)` | `GET /sleep-service/stats/sleep/overall/{start}/{end}` | | yes |
+| `get_body_battery_message()` | `GET /wellness-service/wellness/bodyBattery/messagingToday` | From the mobile app; takes no date and answers for today. | yes |
+| `get_pushes_goal(cdate=None)` | `GET /wellness-service/wellness/wellness-goals/consolidated/pushes/{date}` | From the mobile app: device vs. user pushes goal (wheelchair mode). | yes |
+| `get_health_status(cdate=None)` | `GET /healthstatus-service/healthstatus/summary/{date}` | From the mobile app. Empty dict (204) when the day has no Health Status. | yes (empty) |
+| `get_health_status_range(start, end)` | `GET /healthstatus-service/healthstatus/summary/{start}/{end}` | From the mobile app. | yes (empty) |
 
 ## Health Snapshot (`wellnessactivity-service`)
 
@@ -146,6 +152,7 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_blood_pressure_day(cdate=None)` | `GET /bloodpressure-service/bloodpressure/dayview/{date}` | | yes (empty) |
 | `get_daily_last_blood_pressure(start, end)` | `GET /bloodpressure-service/bloodpressure/daily/last/{start}/{end}` | | yes (empty) |
 | `get_weekly_blood_pressure(end=None)` | `GET /bloodpressure-service/bloodpressure/weeklyRange/{end-363d}/{end}` | Same 52-week rule. | yes (empty) |
+| `get_blood_pressure_categories()` | `GET /bloodpressure-service/bloodpressure/category/level` | From the mobile app: category limits, default and per country. | yes |
 | `update_blood_pressure(measurement, *, notes)` | `PUT /bloodpressure-service/bloodpressure` with the measurement object | Garmin stores only the changed `notes`; value changes are echoed but not saved — delete and re-add to correct values. | yes |
 
 ## ECG (`https://ghs.garmin.com/ghs/ecg/v1`)
