@@ -266,6 +266,23 @@ menu_categories = {
                 "desc": "Change sleep start and end of a night (interactive)",
                 "key": "set_sleep_window",
             },
+            "m": {"desc": "Health Status for today", "key": "get_health_status"},
+            "n": {
+                "desc": "Health Status, last 30 days",
+                "key": "get_health_status_range",
+            },
+            "o": {
+                "desc": "Body Battery message for today",
+                "key": "get_body_battery_message",
+            },
+            "p": {
+                "desc": "Stress levels logged by hand, last 30 days",
+                "key": "get_manual_stress_levels",
+            },
+            "r": {
+                "desc": "Blood pressure categories",
+                "key": "get_blood_pressure_categories",
+            },
         },
     },
     "3": {
@@ -502,6 +519,10 @@ menu_categories = {
                 "key": "get_available_metrics",
             },
             "t": {"desc": "One-rep-max estimates (strength)", "key": "get_one_rep_max"},
+            "u": {
+                "desc": "Earliest and latest stamina curve, last 30 days",
+                "key": "get_stamina_curve_change",
+            },
         },
     },
     "5": {
@@ -719,6 +740,10 @@ menu_categories = {
             "n": {
                 "desc": "Set a daily goal: intensity minutes, floors, hydration (interactive)",
                 "key": "set_daily_goal",
+            },
+            "o": {
+                "desc": "Pushes goal (device vs user, wheelchair mode)",
+                "key": "get_pushes_goal",
             },
         },
     },
@@ -6552,6 +6577,19 @@ def execute_api_call(api: Garmin, key: str) -> None:
             ),
             "get_weekly_weight": _web(api, "get_weekly_weight"),
             "get_blood_pressure_day": _web(api, "get_blood_pressure_day"),
+            "get_blood_pressure_categories": _web(api, "get_blood_pressure_categories"),
+            "get_health_status": _web(api, "get_health_status"),
+            "get_health_status_range": _web(
+                api, "get_health_status_range", lambda: (_month_ago(), _today())
+            ),
+            "get_body_battery_message": _web(api, "get_body_battery_message"),
+            "get_manual_stress_levels": _web(
+                api, "get_manual_stress_levels", lambda: (_month_ago(), _today())
+            ),
+            "get_stamina_curve_change": _web(
+                api, "get_stamina_curve_change", lambda: (_month_ago(), _today())
+            ),
+            "get_pushes_goal": _web(api, "get_pushes_goal"),
             "get_ecg_daily": _web(
                 api, "get_ecg_daily", lambda: (_month_ago(), _today())
             ),
