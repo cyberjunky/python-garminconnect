@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **286 API methods** organized into **16 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **293 API methods** organized into **16 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,13 +52,13 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 364 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 371 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 8 methods (basic user info, settings)
 - **Daily Health & Activity**: 22 methods (today's health data plus daily calories, resting HR and sleep ranges, editing when a night started and ended)
 - **Advanced Health Metrics**: 35 methods (fitness metrics, HRV, VO2, FTP range, training readiness, training zones, running tolerance, training load balance, daily training status, activity training load)
-- **Historical Data & Trends**: 29 methods (date range queries, weekly aggregates)
+- **Historical Data & Trends**: 36 methods (date range queries, weekly aggregates, daily calories, overall heart rate, weekly Body Battery, monthly hydration, weekly and monthly pushes, pulse ox and altitude acclimation)
 - **Activities & Workouts**: 39 methods (comprehensive activity, workout management, typed workout uploads including strength and swim CSS targets, in-place edit, scheduling, push to device, import, activity type/subtype filtering, earliest-upcoming-workout lookup, activity photos: list, add and remove)
 - **Body Composition & Weight**: 11 methods (weight tracking, body composition)
 - **Goals & Achievements**: 24 methods (challenges, badges, goals)
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (286 API methods)
+python3 ./demo.py      # comprehensive demo (293 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-364 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+371 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (22)</summary>
 
@@ -170,7 +170,7 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 
 </details>
 
-<details><summary><b>Daily health & wellness</b> (76)</summary>
+<details><summary><b>Daily health & wellness</b> (82)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -186,6 +186,7 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 | `get_calorie_summary(start, end, current_date=None)` | Return daily nutrition totals per meal with goals for a date range. |
 | `get_calories_daily(start, end)` | Return daily active + resting (BMR) calories for a date range. |
 | `get_daily_body_battery_stats(start, end)` | Return the daily Body Battery low/high values. |
+| `get_daily_calories_stats(start, end)` | Return active, resting and total calories per day. |
 | `get_daily_floors_stats(start, end)` | Return floors ascended/descended and the floors goal per day. |
 | `get_daily_heart_rate_stats(start, end)` | Return resting / min / max heart rate per day. |
 | `get_daily_hydration_stats(start, end)` | Return hydration intake per day. |
@@ -205,6 +206,7 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 | `get_health_snapshot_epochs(snapshot_uuid)` | Return the per-epoch samples (HR, HRV, SpO2, ...) of a Health Snapshot. |
 | `get_health_snapshots(cdate=None)` | Return Health Snapshot sessions recorded on a day. |
 | `get_health_snapshots_range(start, end)` | Return Health Snapshot sessions recorded in a date range. |
+| `get_heart_rate_overall_stats(start, end)` | Return heart rate figures over a whole date range. |
 | `get_heart_rates(cdate)` | Fetch available heart rates data 'cDate' format 'YYYY-MM-DD'. |
 | `get_hourly_intensity_minutes(end=None, days=7)` | Return intensity minutes per hour for up to 7 days ending at `end`. |
 | `get_hrv_data(cdate)` | Return HRV (Heart Rate Variability) data for 'cdate' format 'YYYY-MM-DD'. |
@@ -216,6 +218,8 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 | `get_jetlag_trips()` | Return all Jet Lag Adviser trips, each with its flights. |
 | `get_lifestyle_logging_data(cdate)` | Return lifestyle logging data for 'cdate' format 'YYYY-MM-DD'. |
 | `get_lifetime_totals()` | Return lifetime totals (distance, steps, calories, active days, ...). |
+| `get_monthly_hydration_stats(start, end)` | Return hydration per month in a date range. |
+| `get_monthly_pushes(end=None, months=12)` | Return monthly wheelchair push statistics for `months` months ending at `end`. |
 | `get_monthly_steps(end=None, months=12)` | Return monthly step totals for `months` months ending at `end`. |
 | `get_monthly_wellness_stats(start, end, metric_ids=None)` | Return monthly wellness metrics (default: resting heart rate, id 60). |
 | `get_naps(cdate=None, include_overlaps=True)` | Return naps recorded on a day. |
@@ -239,11 +243,13 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 | `get_user_statistics()` | Return the profile statistics block (totals per activity type). |
 | `get_user_summary(cdate)` | Return user activity summary for 'cdate' format 'YYYY-MM-DD'. |
 | `get_week_average_resting_hr(cdate=None)` | Return the 7-day average resting heart rate as of `cdate`. |
+| `get_weekly_body_battery_stats(end=None, weeks=52)` | Return weekly Body Battery statistics. |
 | `get_weekly_calories_stats(end=None, weeks=52)` | Return weekly resting/active/total calories. |
 | `get_weekly_floors_stats(end=None, weeks=52)` | Return weekly floors totals. |
 | `get_weekly_heart_rate_stats(end=None, weeks=52)` | Return weekly heart rate averages (incl. abnormal HR alert counts). |
 | `get_weekly_hydration_stats(end=None, weeks=52)` | Return weekly hydration totals. |
 | `get_weekly_intensity_minutes(start, end)` | Fetch weekly intensity minutes aggregates. |
+| `get_weekly_pushes(end=None, weeks=52)` | Return weekly wheelchair push statistics for `weeks` weeks ending at `end`. |
 | `get_weekly_steps(end, weeks=52)` | Fetch weekly steps aggregates. |
 | `get_weekly_stress(end, weeks=52)` | Fetch weekly stress aggregates. |
 | `get_weekly_wellness_stats(start, end, metric_ids=None)` | Return weekly wellness metrics (default: resting heart rate, id 60). |
@@ -253,7 +259,7 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 
 </details>
 
-<details><summary><b>Performance metrics</b> (46)</summary>
+<details><summary><b>Performance metrics</b> (47)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -300,6 +306,7 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 | `get_training_readiness(cdate)` | Return training readiness data for 'cdate' format 'YYYY-MM-DD'. |
 | `get_training_readiness_range(start, end)` | Return training readiness entries for a date range. |
 | `get_training_status(cdate)` | Return training status data for current user. |
+| `get_weekly_acclimation_stats(start, end)` | Return pulse ox and altitude acclimation figures for a date range. |
 | `get_weekly_training_status(start, end)` | Return the weekly training status / load history for a date range. |
 | `update_heart_rate_zones(zones)` | Write heart rate zones for one or more sports. |
 | `update_power_zones(zones)` | Write power zones for one or more sports. |
@@ -1036,7 +1043,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 286 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 293 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 

@@ -502,6 +502,34 @@ menu_categories = {
                 "key": "get_available_metrics",
             },
             "t": {"desc": "One-rep-max estimates (strength)", "key": "get_one_rep_max"},
+            "u": {
+                "desc": "Calories per day, last 30 days",
+                "key": "get_daily_calories_stats",
+            },
+            "v": {
+                "desc": "Overall heart rate, last 30 days",
+                "key": "get_heart_rate_overall_stats",
+            },
+            "w": {
+                "desc": "Weekly Body Battery, last 52 weeks",
+                "key": "get_weekly_body_battery_stats",
+            },
+            "x": {
+                "desc": "Monthly hydration, last 12 months",
+                "key": "get_monthly_hydration_stats",
+            },
+            "y": {
+                "desc": "Weekly pushes (wheelchair), last 52 weeks",
+                "key": "get_weekly_pushes",
+            },
+            "z": {
+                "desc": "Monthly pushes (wheelchair), last 12 months",
+                "key": "get_monthly_pushes",
+            },
+            "A": {
+                "desc": "Pulse ox and altitude acclimation, last 28 days",
+                "key": "get_weekly_acclimation_stats",
+            },
         },
     },
     "5": {
@@ -1107,6 +1135,15 @@ def _week_ago() -> str:
 
 def _month_ago() -> str:
     return config.month_start.isoformat()
+
+
+def _range_to_today(days: int) -> tuple[str, str]:
+    """Return ``(today - days, today)`` from one read of ``config.today``.
+
+    Reading the date once keeps the span exact when a run crosses midnight.
+    """
+    end = config.today
+    return (end - timedelta(days=days)).isoformat(), end.isoformat()
 
 
 def _latest_activity_id(api: Garmin) -> int:
@@ -6526,6 +6563,23 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "get_spo2_acclimation_data": _web(api, "get_spo2_acclimation_data"),
             "get_daily_movement": _web(api, "get_daily_movement"),
             "get_steps_goal": _web(api, "get_steps_goal"),
+            "get_daily_calories_stats": _web(
+                api, "get_daily_calories_stats", lambda: _range_to_today(29)
+            ),
+            "get_heart_rate_overall_stats": _web(
+                api, "get_heart_rate_overall_stats", lambda: _range_to_today(29)
+            ),
+            "get_weekly_body_battery_stats": _web(api, "get_weekly_body_battery_stats"),
+            "get_monthly_hydration_stats": _web(
+                api,
+                "get_monthly_hydration_stats",
+                lambda: _range_to_today(364),
+            ),
+            "get_weekly_pushes": _web(api, "get_weekly_pushes"),
+            "get_monthly_pushes": _web(api, "get_monthly_pushes"),
+            "get_weekly_acclimation_stats": _web(
+                api, "get_weekly_acclimation_stats", lambda: _range_to_today(27)
+            ),
             "get_sync_timestamp": _web(api, "get_sync_timestamp"),
             "get_hourly_intensity_minutes": _web(
                 api, "get_hourly_intensity_minutes", kwargs_fn=lambda: {"days": 1}

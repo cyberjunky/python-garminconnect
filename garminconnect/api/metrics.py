@@ -855,6 +855,23 @@ class MetricsMixin(GarminBase):
         logger.debug("Requesting acclimation stats")
         return self.connectapi(url, params={"fromDate": start, "untilDate": end})
 
+    def get_weekly_acclimation_stats(self, start: str, end: str) -> dict[str, Any]:
+        """Return pulse ox and altitude acclimation figures for a date range.
+
+        GET /usersummary-service/stats/weekly/acclimation?startDate&endDate,
+        the series behind the app's weekly acclimation chart. The response
+        has ``overallSpo2Average`` and per-day SpO2 and altitude lists.
+        Garmin accepts at most 28 days (``start`` and ``end`` included); a
+        longer range raises ``ValueError``, since the range's average cannot
+        be rebuilt from separate requests.
+        """
+        start, end = _validate_date_range(start, end)
+        if (date.fromisoformat(end) - date.fromisoformat(start)).days > 27:
+            raise ValueError("the range can be at most 28 days, start and end included")
+        url = f"{self.garmin_connect_usersummary_stats_url}/weekly/acclimation"
+        logger.debug("Requesting weekly acclimation stats")
+        return self.connectapi(url, params={"startDate": start, "endDate": end})
+
     def get_activity_power_curve(self, activity_id: int | str) -> dict[str, Any]:
         """Return the power curve of one activity (empty without power data).
 

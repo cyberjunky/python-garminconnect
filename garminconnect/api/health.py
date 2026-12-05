@@ -3,7 +3,7 @@
 import math
 import numbers
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from ..exceptions import GarminConnectAuthenticationError, GarminConnectConnectionError
@@ -758,6 +758,18 @@ class HealthMixin(GarminBase):
         """
         return self._usersummary_weekly_series("heartRate", end, weeks)
 
+    def get_heart_rate_overall_stats(self, start: str, end: str) -> dict[str, Any]:
+        """Return heart rate figures over a whole date range.
+
+        GET /usersummary-service/stats/heartRate/overall/{start}/{end}: one
+        ``values`` object with ``avgRestingHR`` and ``wellnessMaxAvgHR`` for
+        the range, as on the app's heart rate report.
+        """
+        start, end = _validate_date_range(start, end)
+        url = f"{self.garmin_connect_usersummary_stats_url}/heartRate/overall/{start}/{end}"
+        logger.debug("Requesting overall heart rate stats")
+        return self.connectapi(url)
+
     def get_daily_stress_stats(self, start: str, end: str) -> list[dict[str, Any]]:
         """Return overall stress level and stress durations per day.
 
@@ -773,6 +785,15 @@ class HealthMixin(GarminBase):
         GET /usersummary-service/stats/bodybattery/daily/{start}/{end}.
         """
         return self._usersummary_daily_series("bodybattery", start, end)
+
+    def get_weekly_body_battery_stats(
+        self, end: str | None = None, weeks: int = 52
+    ) -> list[dict[str, Any]]:
+        """Return weekly Body Battery statistics.
+
+        GET /usersummary-service/stats/bodybattery/weekly/{end}/{weeks}.
+        """
+        return self._usersummary_weekly_series("bodybattery", end, weeks)
 
     def get_daily_intensity_minutes_stats(
         self, start: str, end: str
@@ -822,6 +843,41 @@ class HealthMixin(GarminBase):
         """
         return self._usersummary_weekly_series("hydration", end, weeks)
 
+    def get_monthly_hydration_stats(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Return hydration per month in a date range.
+
+        GET /usersummary-service/stats/hydration/monthly/{start}/{end}. Each
+        entry has ``monthStartDate``, ``dailyAverageInML``,
+        ``averageGoalInML`` and the month's lowest and highest daily intake.
+        """
+        start, end = _validate_date_range(start, end)
+        url = f"{self.garmin_connect_usersummary_stats_url}/hydration/monthly/{start}/{end}"
+        logger.debug("Requesting monthly hydration stats")
+        return self.connectapi(url)
+
+    def get_daily_calories_stats(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Return active, resting and total calories per day.
+
+        GET /usersummary-service/stats/calories/daily/{start}/{end}. Each
+        entry has ``calendarDate`` and ``values`` with ``activeCalories``,
+        ``restingCalories`` and ``totalCalories``. Garmin accepts at most 28
+        days per request, so a longer range is fetched in 28-day pieces and
+        the results are joined in date order.
+        """
+        start, end = _validate_date_range(start, end)
+        first = date.fromisoformat(start)
+        last = date.fromisoformat(end)
+        results: list[dict[str, Any]] = []
+        while first <= last:
+            piece_end = min(first + timedelta(days=27), last)
+            piece = self._usersummary_daily_series(
+                "calories", first.isoformat(), piece_end.isoformat()
+            )
+            if isinstance(piece, list):
+                results.extend(piece)
+            first = piece_end + timedelta(days=1)
+        return results
+
     def get_weekly_calories_stats(
         self, end: str | None = None, weeks: int = 52
     ) -> list[dict[str, Any]]:
@@ -844,6 +900,32 @@ class HealthMixin(GarminBase):
             f"{self.garmin_connect_usersummary_stats_url}/steps/monthly/{end}/{months}"
         )
         logger.debug("Requesting monthly steps")
+        return self.connectapi(url)
+
+    def get_weekly_pushes(
+        self, end: str | None = None, weeks: int = 52
+    ) -> list[dict[str, Any]]:
+        """Return weekly wheelchair push statistics for ``weeks`` weeks ending at ``end``.
+
+        GET /usersummary-service/stats/pushes/weekly/{end}/{weeks}, the pushes
+        counterpart of :meth:`get_weekly_steps` for wheelchair mode.
+        """
+        return self._usersummary_weekly_series("pushes", end, weeks)
+
+    def get_monthly_pushes(
+        self, end: str | None = None, months: int = 12
+    ) -> list[dict[str, Any]]:
+        """Return monthly wheelchair push statistics for ``months`` months ending at ``end``.
+
+        GET /usersummary-service/stats/pushes/monthly/{end}/{months}, the
+        pushes counterpart of :meth:`get_monthly_steps`.
+        """
+        end = self._date_or_today(end, "end")
+        months = _validate_positive_integer(months, "months")
+        url = (
+            f"{self.garmin_connect_usersummary_stats_url}/pushes/monthly/{end}/{months}"
+        )
+        logger.debug("Requesting monthly pushes")
         return self.connectapi(url)
 
     def get_stats_averages(self, start: str, end: str) -> dict[str, Any]:

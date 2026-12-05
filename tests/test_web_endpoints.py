@@ -784,3 +784,142 @@ def test_upload_dog_photo_sends_photo_part(writer, monkeypatch, tmp_path):
     monkeypatch.setattr(g.client, "post", fail)
     with pytest.raises(requests.ConnectionError):
         g.upload_dog_photo(4242, str(photo))
+
+
+# --- Health statistics over date ranges -------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "path", "params"),
+    [
+        (
+            "get_heart_rate_overall_stats",
+            ("2026-10-01", "2026-10-16"),
+            "/usersummary-service/stats/heartRate/overall/2026-10-01/2026-10-16",
+            None,
+        ),
+        (
+            "get_weekly_body_battery_stats",
+            (),
+            "/usersummary-service/stats/bodybattery/weekly/2026-10-16/52",
+            None,
+        ),
+        (
+            "get_weekly_body_battery_stats",
+            ("2026-10-10", 4),
+            "/usersummary-service/stats/bodybattery/weekly/2026-10-10/4",
+            None,
+        ),
+        (
+            "get_monthly_hydration_stats",
+            ("2025-10-17", "2026-10-16"),
+            "/usersummary-service/stats/hydration/monthly/2025-10-17/2026-10-16",
+            None,
+        ),
+        (
+            "get_weekly_pushes",
+            (),
+            "/usersummary-service/stats/pushes/weekly/2026-10-16/52",
+            None,
+        ),
+        (
+            "get_monthly_pushes",
+            (),
+            "/usersummary-service/stats/pushes/monthly/2026-10-16/12",
+            None,
+        ),
+        (
+            "get_monthly_pushes",
+            ("2026-09-30", 3),
+            "/usersummary-service/stats/pushes/monthly/2026-09-30/3",
+            None,
+        ),
+        (
+            "get_weekly_acclimation_stats",
+            ("2026-09-19", "2026-10-16"),
+            "/usersummary-service/stats/weekly/acclimation",
+            {"startDate": "2026-09-19", "endDate": "2026-10-16"},
+        ),
+    ],
+)
+def test_health_stats_send_the_app_request(api, method, args, path, params):
+    g, rec = api
+    rec.result = {"ok": True}
+    assert getattr(g, method)(*args) == {"ok": True}
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == params
+
+
+def test_daily_calories_fits_in_one_request(api):
+    g, rec = api
+    rec.result = [{"calendarDate": "2026-09-19"}]
+    assert g.get_daily_calories_stats("2026-09-19", "2026-10-16") == rec.result
+    assert [c[1] for c in rec.calls] == [
+        "/usersummary-service/stats/calories/daily/2026-09-19/2026-10-16"
+    ]
+
+
+def test_daily_calories_splits_long_ranges_into_28_days(api):
+    g, rec = api
+    rec.result = [{"day": 1}]
+    out = g.get_daily_calories_stats("2026-08-20", "2026-10-16")
+    assert [c[1] for c in rec.calls] == [
+        "/usersummary-service/stats/calories/daily/2026-08-20/2026-09-16",
+        "/usersummary-service/stats/calories/daily/2026-09-17/2026-10-14",
+        "/usersummary-service/stats/calories/daily/2026-10-15/2026-10-16",
+    ]
+    assert out == [{"day": 1}] * 3
+
+
+def test_daily_calories_skips_pieces_without_a_list(api):
+    g, rec = api
+    rec.result = {}
+    assert g.get_daily_calories_stats("2026-08-20", "2026-10-16") == []
+
+
+def test_weekly_acclimation_rejects_more_than_28_days(api):
+    g, rec = api
+    with pytest.raises(ValueError, match="28 days"):
+        g.get_weekly_acclimation_stats("2026-09-18", "2026-10-16")
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_heart_rate_overall_stats",
+        "get_monthly_hydration_stats",
+        "get_daily_calories_stats",
+        "get_weekly_acclimation_stats",
+    ],
+)
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-10-16", "2026-10-01"),
+        ("2026-13-01", "2026-10-16"),
+        ("2026-10-01", "../x"),
+        ("2026-10-01", None),
+    ],
+)
+def test_health_stats_reject_bad_ranges(api, method, start, end):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(start, end)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
+    "method",
+    ["get_weekly_body_battery_stats", "get_weekly_pushes", "get_monthly_pushes"],
+)
+@pytest.mark.parametrize(
+    ("end", "count"),
+    [("2026-02-30", 4), ("2026-10-16/x", 4), ("2026-10-16", 0), ("2026-10-16", -1)],
+)
+def test_health_series_reject_bad_end_or_count(api, method, end, count):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(end, count)
+    assert rec.calls == []

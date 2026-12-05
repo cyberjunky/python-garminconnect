@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **More health statistics over date ranges from the Garmin Connect app**: new `get_daily_calories_stats()` (active, resting and total calories per day), `get_heart_rate_overall_stats()` (resting and maximum average heart rate over a range), `get_weekly_body_battery_stats()`, `get_monthly_hydration_stats()`, `get_weekly_pushes()` and `get_monthly_pushes()` (wheelchair mode), and `get_weekly_acclimation_stats()` (pulse ox and altitude acclimation). Garmin accepts at most 28 days per calories or acclimation request: `get_daily_calories_stats()` splits a longer range into 28-day requests, and `get_weekly_acclimation_stats()` raises `ValueError` for one. All are read-only, checked live on a test account, and in `demo.py`.
+
 ## [0.3.21] - 2026-11-28
 
 ### Added

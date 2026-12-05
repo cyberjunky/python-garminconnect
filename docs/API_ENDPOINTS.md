@@ -81,6 +81,8 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_weekly_heart_rate_stats(end=None, weeks=52)` | `GET /usersummary-service/stats/heartRate/weekly/{end}/{weeks}` | | yes |
 | `get_daily_stress_stats(start, end)` | `GET /usersummary-service/stats/stress/daily/{start}/{end}` | | yes |
 | `get_daily_body_battery_stats(start, end)` | `GET /usersummary-service/stats/bodybattery/daily/{start}/{end}` | Daily low/high. | yes |
+| `get_weekly_body_battery_stats(end=None, weeks=52)` | `GET /usersummary-service/stats/bodybattery/weekly/{end}/{weeks}` | From the mobile app. | yes (empty) |
+| `get_heart_rate_overall_stats(start, end)` | `GET /usersummary-service/stats/heartRate/overall/{start}/{end}` | From the mobile app: `avgRestingHR` and `wellnessMaxAvgHR` for the range. | yes |
 | `get_daily_intensity_minutes_stats(start, end)` | `GET /usersummary-service/stats/im/daily/{start}/{end}` | | yes |
 | `get_daily_respiration_stats(start, end)` | `GET /usersummary-service/stats/respiration/daily/{start}/{end}` | | yes |
 | `get_daily_floors_stats(start, end)` | `GET /usersummary-service/stats/floors/daily/{start}/{end}` | | yes |
@@ -88,7 +90,11 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_daily_hydration_stats(start, end)` | `GET /usersummary-service/stats/hydration/daily/{start}/{end}` | | yes (empty) |
 | `get_weekly_hydration_stats(end=None, weeks=52)` | `GET /usersummary-service/stats/hydration/weekly/{end}/{weeks}` | | yes (empty) |
 | `get_weekly_calories_stats(end=None, weeks=52)` | `GET /usersummary-service/stats/calories/weekly/{end}/{weeks}` | | yes |
+| `get_daily_calories_stats(start, end)` | `GET /usersummary-service/stats/calories/daily/{start}/{end}` | From the mobile app. At most 28 days per request; longer ranges are split. | yes |
+| `get_monthly_hydration_stats(start, end)` | `GET /usersummary-service/stats/hydration/monthly/{start}/{end}` | From the mobile app. | yes |
 | `get_monthly_steps(end=None, months=12)` | `GET /usersummary-service/stats/steps/monthly/{end}/{months}` | | yes |
+| `get_weekly_pushes(end=None, weeks=52)` | `GET /usersummary-service/stats/pushes/weekly/{end}/{weeks}` | From the mobile app (wheelchair mode). | yes (empty) |
+| `get_monthly_pushes(end=None, months=12)` | `GET /usersummary-service/stats/pushes/monthly/{end}/{months}` | From the mobile app (wheelchair mode). | yes (empty) |
 | `get_stats_averages(start, end)` | `GET /usersummary-service/stats/averages/{start}/{end}` | Average steps and resting HR. | yes |
 | `get_lifetime_totals()` | `GET /usersummary-service/stats/connectLifetimeTotals/{displayName}` | | yes |
 | `get_daily_summaries(start, end)` | `GET /usersummary-service/v2/dailysummaries?startDate&endDate` | One `get_user_summary` record per day in a single call. | yes |
@@ -106,6 +112,7 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_sync_timestamp()` | `GET /wellness-service/wellness/syncTimestamp` | UTC timestamp string. | yes |
 | `get_hourly_intensity_minutes(end=None, days=7)` | `GET /wellness-service/stats/hourly/im/{end}/{days}` | Garmin accepts 1–7 days inside the current week. | yes |
 | `get_acclimation_stats(start, end)` | `GET /wellness-service/stats/daily/acclimation?fromDate&untilDate` | SpO2 acclimation statistics. | yes |
+| `get_weekly_acclimation_stats(start, end)` | `GET /usersummary-service/stats/weekly/acclimation?startDate&endDate` | From the mobile app. At most 28 days, start and end included. | yes (empty) |
 | `get_weekly_wellness_stats(start, end, metric_ids=None)` | `GET /userstats-service/wellness/weekly/{displayName}?fromWeekStartDate&untilWeekStartDate&metricId&grpParentActType=false` | Default metric 60 = resting HR. | yes |
 | `get_monthly_wellness_stats(start, end, metric_ids=None)` | `GET /userstats-service/wellness/monthly/{displayName}?fromMonthStartDate&untilMonthStartDate&metricId&grpParentActType=false` | | yes |
 | `get_weekly_activity_stats(start, end, group_by_activity_type=True)` | `GET /userstats-service/activities/weekly/{displayName}?fromWeekStartDate&untilWeekStartDate&grpActType` | | yes |
