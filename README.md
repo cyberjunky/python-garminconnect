@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **286 API methods** organized into **16 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **292 API methods** organized into **16 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,7 +52,7 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 364 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 370 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 8 methods (basic user info, settings)
@@ -69,7 +69,7 @@ Make your selection:
 - **Training Plans & Calendar**: 23 methods (calendar weeks/years/events, upcoming and primary race events, active plans and plan tasks, plans, plan by ID, typed strength workout uploads including timed sets, exercise catalog search, in-place workout editing, push to device, workout scheduling management)
 - **Golf**: 5 methods (scorecard summary, scorecard detail, shot data, club stats, user stats)
 - **Activity Editing**: 3 methods (set activity description, set strength-activity exercise sets)
-- **Activity Details & Courses**: 13 methods (laps, rounds, step/jump/swim details, map and polyline, activity search, courses)
+- **Activity Details & Courses**: 19 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses)
 - **Dogs**: 12 methods (dog profiles, breeds, stats, create/edit/retire/delete, photo upload, dogs on activities)
 
 ### Interactive Features
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (286 API methods)
+python3 ./demo.py      # comprehensive demo (292 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-364 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+370 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (22)</summary>
 
@@ -335,7 +335,7 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 
 </details>
 
-<details><summary><b>Activities</b> (49)</summary>
+<details><summary><b>Activities</b> (55)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -349,6 +349,7 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 | `get_activities_by_date(startdate, enddate=None, activitytype=None, sortorder=None)` | Return activities between two dates, optionally filtered by type. |
 | `get_activities_fordate(fordate)` | Return available activities for date. |
 | `get_activity(activity_id)` | Return activity summary, including basic splits. |
+| `get_activity_connect_iq_fields(activity_id)` | Return display info for the Connect IQ data fields of an activity. |
 | `get_activity_details(activity_id, maxchart=2000, maxpoly=4000)` | Return activity details. |
 | `get_activity_event_types()` | Return the activity event types (race, training, recreation, ...). |
 | `get_activity_exercise_sets(activity_id)` | Return activity exercise sets. |
@@ -358,17 +359,22 @@ python3 ./demo.py      # comprehensive demo (286 API methods)
 | `get_activity_laps(activity_id)` | Return the laps of an activity (`lapDTOs`). |
 | `get_activity_map_details(activity_id, maxpoly=4000, max_heat_map=4000)` | Return the polyline and heat map of an activity without the charts. |
 | `get_activity_polyline(activity_id)` | Return the encoded track polyline of an activity (`gPolyline`). |
+| `get_activity_polyline_full_resolution(activity_id)` | Return every recorded track point of an activity. |
 | `get_activity_power_in_timezones(activity_id)` | Return the time spent in each power zone during an activity. |
 | `get_activity_rounds(activity_id)` | Return rounds with their exercise sets (HIIT, boxing, ...). |
 | `get_activity_segments(activity_id)` | Return the segments matched in an activity. |
 | `get_activity_split_summaries(activity_id)` | Return activity split summaries. |
 | `get_activity_splits(activity_id)` | Return activity splits. |
+| `get_activity_stamina_time_in_zones(activity_id, metric='speed')` | Return the time spent in each stamina zone, by speed or by power. |
 | `get_activity_step_details(activity_id)` | Return the per-workout-step details of a structured workout activity. |
 | `get_activity_subsecond_details(activity_id, maxchart=2000)` | Return sub-second samples (only when `metadataDTO.hasSubsecondData`). |
 | `get_activity_swim_details(activity_id, maxchart=2000, maxpoly=4000)` | Return details for a lap-swimming activity. |
+| `get_activity_time_in_gear(activity_id)` | Return the time spent in each bike gear. |
+| `get_activity_type_for_fit_sport(sport, sub_sport=0)` | Return the Connect activity type for a FIT sport and sub-sport. |
 | `get_activity_typed_splits(activity_id)` | Return typed activity splits. |
 | `get_activity_types()` | Return all activity types and their parent types. |
 | `get_activity_weather(activity_id)` | Return activity weather. |
+| `get_activity_workouts(activity_id)` | Return the workouts linked to an activity. |
 | `get_adjacent_activities(activity_id)` | Return the ids of the previous and next activity (`None` when absent). |
 | `get_available_metrics(start, end, activity_types=None)` | Return which progress-summary metrics have data per activity type. |
 | `get_fastest_splits(start, end, activity_type='running', number_of_bests=10)` | Return the fastest splits (best times per distance) in a date range. |
@@ -1036,7 +1042,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 286 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 292 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 

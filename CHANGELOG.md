@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **Activity details from the Garmin Connect app**: new `get_activity_polyline_full_resolution()` (every recorded track point with its time), `get_activity_time_in_gear()` (time in each bike gear with electronic shifting), `get_activity_stamina_time_in_zones()` (time in stamina zones by speed or power), `get_activity_connect_iq_fields()` (Connect IQ data fields recorded with an activity), `get_activity_workouts()` (workouts linked to an activity) and `get_activity_type_for_fit_sport()` (the Connect activity type for a FIT sport and sub-sport). All are read-only and in `demo.py`.
+
 ## [0.3.21] - 2026-11-28
 
 ### Added

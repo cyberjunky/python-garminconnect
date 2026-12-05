@@ -784,3 +784,100 @@ def test_upload_dog_photo_sends_photo_part(writer, monkeypatch, tmp_path):
     monkeypatch.setattr(g.client, "post", fail)
     with pytest.raises(requests.ConnectionError):
         g.upload_dog_photo(4242, str(photo))
+
+
+# --- Activity details and dives ----------------------------------------------
+
+_ACT = "/activity-service/activity"
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "kwargs", "path", "params"),
+    [
+        (
+            "get_activity_polyline_full_resolution",
+            (123,),
+            {},
+            f"{_ACT}/123/polyline/full-resolution",
+            None,
+        ),
+        ("get_activity_time_in_gear", ("123",), {}, f"{_ACT}/123/timeInGear", None),
+        (
+            "get_activity_stamina_time_in_zones",
+            (123,),
+            {},
+            f"{_ACT}/123/stamina-time-in-zones/speed",
+            None,
+        ),
+        (
+            "get_activity_stamina_time_in_zones",
+            (123, "power"),
+            {},
+            f"{_ACT}/123/stamina-time-in-zones/power",
+            None,
+        ),
+        (
+            "get_activity_connect_iq_fields",
+            (123,),
+            {},
+            f"{_ACT}/123/connectIQDisplayInfo",
+            None,
+        ),
+        ("get_activity_workouts", (123,), {}, f"{_ACT}/123/workouts", None),
+        ("get_activity_type_for_fit_sport", (1,), {}, f"{_ACT}/activityType/1/0", None),
+        (
+            "get_activity_type_for_fit_sport",
+            (2, 7),
+            {},
+            f"{_ACT}/activityType/2/7",
+            None,
+        ),
+    ],
+)
+def test_activity_detail_reads_send_the_app_request(
+    api, method, args, kwargs, path, params
+):
+    g, rec = api
+    rec.result = {"ok": True}
+    assert getattr(g, method)(*args, **kwargs) == {"ok": True}
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == params
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_activity_polyline_full_resolution",
+        "get_activity_time_in_gear",
+        "get_activity_stamina_time_in_zones",
+        "get_activity_connect_iq_fields",
+        "get_activity_workouts",
+    ],
+)
+@pytest.mark.parametrize("bad", [0, -1, "../1", "12a", 1.5, None])
+def test_activity_detail_reads_reject_bad_ids(api, method, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(bad)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (
+            lambda g: g.get_activity_stamina_time_in_zones(1, "heart"),
+            "speed' or 'power",
+        ),
+        (lambda g: g.get_activity_type_for_fit_sport(-1), "sport"),
+        (lambda g: g.get_activity_type_for_fit_sport(1, -1), "sub_sport"),
+        (lambda g: g.get_activity_type_for_fit_sport("1"), "sport"),
+    ],
+)
+def test_activity_detail_reads_reject_bad_arguments(api, call, message):
+    g, rec = api
+    with pytest.raises(ValueError, match=message):
+        call(g)
+    assert rec.calls == []
+
