@@ -799,6 +799,35 @@ class MetricsMixin(GarminBase):
         logger.debug("Requesting one-rep-max history")
         return self.connectapi(url, params={"startDate": start, "endDate": end})
 
+    def get_exercise_stats(
+        self,
+        start: str,
+        end: str,
+        aggregation: str = "daily",
+        activity_type: str = "strength_training",
+    ) -> list[dict[str, Any]]:
+        """Return the totals per exercise of strength (or other set-based) workouts.
+
+        GET /fitnessstats-service/fitnessstats/activity/exercises/
+        {daily|monthly}/{activityType}?startDate&endDate. Each entry is one
+        day or month with data: ``calendarDate`` and ``exerciseSummaries``,
+        one per exercise with ``category`` and ``subCategory`` (for example
+        ``BENCH_PRESS`` / ``BARBELL_BENCH_PRESS``), ``totalSets``,
+        ``totalReps``, ``totalVolume`` (weight times reps), ``maxWeight`` and
+        ``totalTimeInSeconds``. ``activity_type`` is an activity type key
+        such as ``strength_training`` or ``hiit``.
+        """
+        start, end = _validate_date_range(start, end)
+        if aggregation not in {"daily", "monthly"}:
+            raise ValueError("aggregation must be 'daily' or 'monthly'")
+        activity_type = _validate_sport_key(activity_type, "activity_type").lower()
+        url = (
+            f"{self.garmin_connect_fitnessstats_service_url}/fitnessstats/activity/"
+            f"exercises/{aggregation}/{activity_type}"
+        )
+        logger.debug("Requesting %s exercise stats for %s", aggregation, activity_type)
+        return self.connectapi(url, params={"startDate": start, "endDate": end})
+
     def get_fitness_age_details(self, cdate: str | None = None) -> dict[str, Any]:
         """Return Fitness Age with its components and achievable targets.
 
