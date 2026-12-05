@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **Health Status and other health reads from the Garmin Connect app**: new `get_health_status()` and `get_health_status_range()` return Health Status, the overnight metrics Garmin compares with your baseline, for one day or each day in a range. Also new: `get_body_battery_message()` (the data behind today's Body Battery message), `get_manual_stress_levels()` (stress levels logged by hand), `get_blood_pressure_categories()` (the limits Garmin uses to classify readings, per country), `get_stamina_curve_change()` (the earliest and latest stamina curve in a range) and `get_pushes_goal()` (the wheelchair pushes goal for a day). All are read-only, checked live on a test account, and in `demo.py`.
+
 ## [0.3.21] - 2026-11-28
 
 ### Added
