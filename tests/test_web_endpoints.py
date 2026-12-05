@@ -802,6 +802,36 @@ def test_lifestyle_reads(api):
         g.get_lifestyle_behaviors("16-10-2026")
 
 
+def test_lifestyle_logging_stats(api):
+    g, rec = api
+    rec.result = {"completionStats": []}
+    assert g.get_lifestyle_logging_stats("2026-09-15", "2026-10-16") == {
+        "completionStats": []
+    }
+    assert _last(rec)[1] == (
+        "/lifestylelogging-service/behaviours/stats/2026-09-15/2026-10-16"
+    )
+    g.get_lifestyle_logging_stats("2026-10-16", "2026-10-16")
+    assert _last(rec)[1].endswith("/stats/2026-10-16/2026-10-16")
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-09-14", "2026-10-16"),
+        ("2026-10-16", "2026-10-15"),
+        ("16-10-2026", "2026-10-16"),
+        ("2026-10-01", "../x"),
+        ("2026-10-01", None),
+    ],
+)
+def test_lifestyle_logging_stats_rejects_bad_ranges(api, start, end):
+    g, rec = api
+    with pytest.raises(ValueError):
+        g.get_lifestyle_logging_stats(start, end)
+    assert rec.calls == []
+
+
 def test_set_tracked_lifestyle_behaviors(writer, monkeypatch):
     g, calls = writer
     g.set_tracked_lifestyle_behaviors([3, "7", 3])

@@ -12,6 +12,7 @@ page.
 ### Added
 
 - **Lifestyle logging can be written, not only read**: `get_lifestyle_behaviors()` lists the built-in and custom behaviors, `set_tracked_lifestyle_behaviors()` chooses which ones are tracked, `log_lifestyle_behavior()` logs one for a day (yes/no, an amount, or amounts per sub-type such as beer or wine) and `clear_lifestyle_behavior_log()` removes the entry. Custom behaviors can be created, renamed and deleted with `create_lifestyle_behaviors()`, `update_lifestyle_behavior()` and `delete_lifestyle_behaviors()` (both refuse built-in behaviors), and `get_lifestyle_auto_logging()` / `set_lifestyle_auto_logging()` read and change the auto-logging setting. The requests are the ones the Garmin Connect mobile app sends (there is no web app page); each was tested live on a test account and read back. Logs only appear in `get_lifestyle_logging_data()` for behaviors tracked on that date.
+- **Lifestyle logging completion over a range**: new `get_lifestyle_logging_stats()` returns, for each day of a range of up to 31 days, how many behaviors were tracked and how many of them were logged. It is the request the Garmin Connect mobile app sends, tested live on a test account with a logged behavior.
 
 ## [0.3.21] - 2026-11-28
 
