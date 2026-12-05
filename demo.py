@@ -1089,6 +1089,80 @@ menu_categories = {
             },
         },
     },
+    "g": {
+        "name": "🥗 Nutrition",
+        "options": {
+            "1": {"desc": "Search foods (interactive)", "key": "search_foods"},
+            "2": {
+                "desc": "Food name suggestions (interactive)",
+                "key": "get_food_autocomplete",
+            },
+            "3": {
+                "desc": "Look up a food by barcode (interactive)",
+                "key": "lookup_food_by_barcode",
+            },
+            "4": {
+                "desc": "Foods from a description, e.g. '2 eggs and toast' (interactive)",
+                "key": "parse_food_description",
+            },
+            "5": {"desc": "Recent foods for '{today}'", "key": "get_recent_foods"},
+            "6": {
+                "desc": "Meal definitions, last 7 days",
+                "key": "get_nutrition_meals_range",
+            },
+            "7": {
+                "desc": "Weekly calorie summary, last 52 weeks",
+                "key": "get_weekly_calorie_summary",
+            },
+            "8": {"desc": "Nutrition reference data", "key": "get_nutrition_metadata"},
+            "9": {
+                "desc": "Food-database countries and languages",
+                "key": "get_nutrition_countries_and_languages",
+            },
+            "a": {
+                "desc": "Micronutrient guidance (interactive)",
+                "key": "get_micronutrient_guidance",
+            },
+            "b": {
+                "desc": "Serving units for custom foods",
+                "key": "get_custom_food_serving_units",
+            },
+            "c": {"desc": "Log a food (interactive)", "key": "log_food"},
+            "d": {
+                "desc": "Change a logged food's amount (interactive)",
+                "key": "update_food_log",
+            },
+            "e": {
+                "desc": "Remove a logged food (interactive)",
+                "key": "delete_food_logs",
+            },
+            "f": {"desc": "Quick add calories (interactive)", "key": "quick_add_food"},
+            "g": {
+                "desc": "Copy a logged food to tomorrow (interactive)",
+                "key": "copy_food_logs",
+            },
+            "h": {
+                "desc": "Move a logged food to another meal (interactive)",
+                "key": "move_food_logs",
+            },
+            "i": {
+                "desc": "Recognise foods in a meal photo (interactive)",
+                "key": "recognize_food_image",
+            },
+            "j": {
+                "desc": "Change when a meal starts (interactive)",
+                "key": "update_nutrition_meals",
+            },
+            "k": {
+                "desc": "Change the daily calorie goal (interactive)",
+                "key": "update_nutrition_settings",
+            },
+            "l": {
+                "desc": "Calculate goals for 80 kg to 75 kg, 250 g a week (nothing saved)",
+                "key": "calculate_nutrition_goals",
+            },
+        },
+    },
 }
 
 current_category = None
@@ -1707,7 +1781,14 @@ def safe_api_call(api_method, *args, method_name: str | None = None, **kwargs):
 
     t0 = time.perf_counter()
     try:
-        result = api_method(*args, **kwargs)
+        try:
+            result = api_method(*args, **kwargs)
+        except Exception as e:
+            # Notes added to an error (e.g. which food logs a failed copy or
+            # move applied) are not part of str(e), so show them here.
+            for note in getattr(e, "__notes__", ()):
+                print(f"ℹ️ {method_name}: {note}")
+            raise
         elapsed_ms = (time.perf_counter() - t0) * 1000
         _LOGGER.debug("api.%s OK in %.1f ms", method_name, elapsed_ms)
         return True, result, None
@@ -1741,7 +1822,12 @@ def safe_api_call(api_method, *args, method_name: str | None = None, **kwargs):
             status_code = e.response.status_code
 
         # Handle specific status codes
-        if status_code == 400 or ("400" in error_str and "Bad Request" in error_str):
+        if status_code is None and getattr(e, "__notes__", None):
+            # The library's own error, explained by the notes shown above (a
+            # write Garmin accepted, say). Its text may hold numbers such as
+            # 401 that are no HTTP status, so it is shown as it is.
+            error_msg = str(e)
+        elif status_code == 400 or ("400" in error_str and "Bad Request" in error_str):
             error_msg = "Endpoint not available (400 Bad Request) - This feature may not be enabled for your account or region"
             # Don't print for 400 errors as they're often expected for unavailable features
         elif status_code == 401 or "401" in error_str:
@@ -5355,6 +5441,331 @@ def _dog_label(dog: dict) -> str:
     return f"{dog.get('name')} (ID={dog.get('id')}, {dog.get('status')})"
 
 
+def _food_text_query(api: Garmin, method: str, prompt: str) -> None:
+    """Ask for one line of text and pass it to a food search method."""
+    try:
+        text = input(f"{prompt}: ").strip()
+        if not text:
+            print("ℹ️ Nothing entered")
+            return
+        call_and_display(
+            getattr(api, method),
+            text,
+            method_name=method,
+            api_call_desc=f"api.{method}({text!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error running {method}: {e}")
+
+
+def _first_list(data: Any, key: str) -> list:
+    """Return ``data[key]`` when it is a list, or ``data`` itself when it is one."""
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict) and isinstance(data.get(key), list):
+        return data[key]
+    return []
+
+
+def _pick_meal(api: Garmin, cdate: str) -> dict | None:
+    meals = _first_list(api.get_nutrition_daily_meals(cdate), "meals")
+    return _pick(meals, "meal", lambda m: f"{m.get('mealName')} (id {m.get('mealId')})")
+
+
+def _logged_foods(api: Garmin, cdate: str) -> list[dict]:
+    """Every logged food or quick add of the day, found by its ``logId``."""
+    found, stack = [], [api.get_nutrition_daily_food_log(cdate)]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if isinstance(node.get("logId"), str):
+                found.append(node)
+            else:
+                stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return found
+
+
+def _food_label(item: dict) -> str:
+    meta = item.get("foodMetaData") or {}
+    name = meta.get("foodName") or item.get("name")
+    when, log_id = item.get("mealTime"), item.get("logId")
+    if not meta.get("foodId"):
+        # A quick add: its calories tell two unnamed ones apart.
+        calories = (item.get("nutritionContent") or {}).get("calories")
+        return f"{name or 'Quick add'} {calories} kcal at {when} (id {log_id})"
+    return f"{name} x{item.get('servingQty', 1)} at {when} (id {log_id})"
+
+
+def _pick_logged_food(api: Garmin, cdate: str, foods_only: bool = False) -> dict | None:
+    items = _logged_foods(api, cdate)
+    if foods_only:
+        # Quick adds have no food or serving to change.
+        items = [i for i in items if (i.get("foodMetaData") or {}).get("foodId")]
+    return _pick(items, "logged food", _food_label)
+
+
+def log_food_data(api: Garmin) -> None:
+    """Search for a food, pick a serving and a meal, and log it today."""
+    cdate = _today()
+    try:
+        query = input("Food to search for: ").strip()
+        if not query:
+            print("ℹ️ Nothing entered")
+            return
+        foods = _first_list(api.search_foods(query, limit=10), "results")
+        food = _pick(
+            foods, "food", lambda f: (f.get("foodMetaData") or {}).get("foodName", "?")
+        )
+        if not food:
+            return
+        serving = _pick(
+            food.get("nutritionContents") or [],
+            "serving",
+            lambda c: (
+                f"{c.get('numberOfUnits')} {c.get('servingUnit')} = "
+                f"{c.get('calories')} kcal"
+            ),
+        )
+        meal = _pick_meal(api, cdate) if serving else None
+        if not meal:
+            return
+        meta = food["foodMetaData"]
+        source = meta.get("source") or "FATSECRET"
+        ok, _ = call_and_display(
+            api.log_food,
+            cdate,
+            meal["mealId"],
+            meta["foodId"],
+            serving["servingId"],
+            1.0,
+            source,
+            method_name="log_food",
+            api_call_desc=(
+                f"api.log_food({cdate!r}, {meal['mealId']}, {meta['foodId']!r}, "
+                f"{serving['servingId']!r}, 1.0, {source!r})"
+            ),
+        )
+        if ok:
+            print("ℹ️ Remove it again with 'Remove a logged food'")
+    except Exception as e:
+        print(f"❌ Error logging food: {e}")
+
+
+def update_food_log_data(api: Garmin) -> None:
+    """Change how many servings of a logged food were eaten today."""
+    cdate = _today()
+    try:
+        item = _pick_logged_food(api, cdate, foods_only=True)
+        if not item:
+            return
+        try:
+            servings = float(input("New number of servings: ").strip())
+        except ValueError:
+            print("ℹ️ Not a number")
+            return
+        call_and_display(
+            api.update_food_log,
+            cdate,
+            item["logId"],
+            servings,
+            method_name="update_food_log",
+            api_call_desc=(
+                f"api.update_food_log({cdate!r}, {item['logId']!r}, {servings})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error updating logged food: {e}")
+
+
+def delete_food_logs_data(api: Garmin) -> None:
+    """Remove one logged food or quick add from today."""
+    cdate = _today()
+    try:
+        item = _pick_logged_food(api, cdate)
+        if not item:
+            return
+        if input(f"Remove '{_food_label(item)}'? (y/N): ").strip().lower() != "y":
+            print("Cancelled")
+            return
+        call_and_display(
+            api.delete_food_logs,
+            cdate,
+            [item["logId"]],
+            method_name="delete_food_logs",
+            api_call_desc=f"api.delete_food_logs({cdate!r}, [{item['logId']!r}])",
+        )
+    except Exception as e:
+        print(f"❌ Error removing logged food: {e}")
+
+
+def quick_add_food_data(api: Garmin) -> None:
+    """Log calories to a meal today without picking a food."""
+    cdate = _today()
+    try:
+        meal = _pick_meal(api, cdate)
+        if not meal:
+            return
+        calories = input("Calories: ").strip()
+        if not calories.isdecimal():
+            print("ℹ️ Calories must be a whole number")
+            return
+        name = input("Name (optional): ").strip() or None
+        call_and_display(
+            api.quick_add_food,
+            cdate,
+            meal["mealId"],
+            int(calories),
+            name,
+            method_name="quick_add_food",
+            api_call_desc=(
+                f"api.quick_add_food({cdate!r}, {meal['mealId']}, "
+                f"{int(calories)}, {name!r})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error adding calories: {e}")
+
+
+def copy_food_logs_data(api: Garmin) -> None:
+    """Copy one of today's logged foods to tomorrow."""
+    cdate = _today()
+    try:
+        item = _pick_logged_food(api, cdate)
+        if not item:
+            return
+        tomorrow = (datetime.date.fromisoformat(cdate) + timedelta(days=1)).isoformat()
+        call_and_display(
+            api.copy_food_logs,
+            cdate,
+            [tomorrow],
+            [item["logId"]],
+            method_name="copy_food_logs",
+            api_call_desc=(
+                f"api.copy_food_logs({cdate!r}, [{tomorrow!r}], [{item['logId']!r}])"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error copying logged food: {e}")
+
+
+def move_food_logs_data(api: Garmin) -> None:
+    """Move one of today's logged foods to another meal."""
+    cdate = _today()
+    try:
+        item = _pick_logged_food(api, cdate)
+        meal = _pick_meal(api, cdate) if item else None
+        if not item or not meal:
+            return
+        call_and_display(
+            api.move_food_logs,
+            cdate,
+            cdate,
+            [item["logId"]],
+            meal["mealId"],
+            method_name="move_food_logs",
+            api_call_desc=(
+                f"api.move_food_logs({cdate!r}, {cdate!r}, "
+                f"[{item['logId']!r}], {meal['mealId']})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error moving logged food: {e}")
+
+
+def recognize_food_image_data(api: Garmin) -> None:
+    """Send a meal photo and show the foods Garmin recognises."""
+    try:
+        image_path = input("Meal photo (.jpg or .jpeg): ").strip()
+        if not image_path:
+            print("ℹ️ No image file given")
+            return
+        call_and_display(
+            api.recognize_food_image,
+            image_path,
+            method_name="recognize_food_image",
+            api_call_desc=f"api.recognize_food_image({image_path!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error recognising foods: {e}")
+
+
+def update_nutrition_meals_data(api: Garmin) -> None:
+    """Change the start time of one meal from today on."""
+    cdate = _today()
+    try:
+        meal = _pick_meal(api, cdate)
+        if not meal:
+            return
+        start = input(f"New start time HH:MM (now {meal.get('startTime')}): ").strip()
+        if not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", start):
+            print("Cancelled (expected HH:MM)")
+            return
+        print("ℹ️ Garmin keeps this as a new version from today; it cannot be deleted")
+        if input("Save it? (y/N): ").strip().lower() != "y":
+            print("Cancelled")
+            return
+        changes = {meal["mealId"]: {"startTime": f"{start}:00"}}
+        call_and_display(
+            api.update_nutrition_meals,
+            cdate,
+            changes,
+            method_name="update_nutrition_meals",
+            api_call_desc=f"api.update_nutrition_meals({cdate!r}, {changes!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error updating meals: {e}")
+
+
+def update_nutrition_settings_data(api: Garmin) -> None:
+    """Change the daily calorie goal from today on."""
+    cdate = _today()
+    try:
+        current = api.get_nutrition_daily_settings(cdate) or {}
+        goal = input(f"New calorie goal (now {current.get('calorieGoal')}): ").strip()
+        if not goal.isdecimal():
+            print("Cancelled")
+            return
+        print("ℹ️ Garmin keeps this as a new version from today; it cannot be deleted")
+        if input("Save it? (y/N): ").strip().lower() != "y":
+            print("Cancelled")
+            return
+        changes = {"calorieGoal": int(goal)}
+        call_and_display(
+            api.update_nutrition_settings,
+            cdate,
+            changes,
+            method_name="update_nutrition_settings",
+            api_call_desc=f"api.update_nutrition_settings({cdate!r}, {changes!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error updating nutrition settings: {e}")
+
+
+def get_micronutrient_guidance_data(api: Garmin) -> None:
+    """Ask for age and gender, then show the recommended micronutrients."""
+    try:
+        age = input("Age: ").strip()
+        gender = input("Gender (MALE/FEMALE): ").strip().upper()
+        if not age.isdecimal() or not gender:
+            print("ℹ️ Age must be a number and gender MALE or FEMALE")
+            return
+        pregnant = input("Pregnant? (y/N): ").strip().lower() == "y"
+        call_and_display(
+            api.get_micronutrient_guidance,
+            int(age),
+            gender,
+            pregnant,
+            method_name="get_micronutrient_guidance",
+            api_call_desc=(
+                f"api.get_micronutrient_guidance({int(age)}, {gender!r}, {pregnant})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error getting micronutrient guidance: {e}")
+
+
 def get_dog_data(api: Garmin) -> None:
     """Get one dog profile."""
     try:
@@ -6655,6 +7066,48 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "delete_dog": lambda: delete_dog_data(api),
             "upload_dog_photo": lambda: upload_dog_photo_data(api),
             "set_activity_dogs": lambda: set_activity_dogs_data(api),
+            # Nutrition
+            "search_foods": lambda: _food_text_query(api, "search_foods", "Food"),
+            "get_food_autocomplete": lambda: _food_text_query(
+                api, "get_food_autocomplete", "Start of a food name"
+            ),
+            "lookup_food_by_barcode": lambda: _food_text_query(
+                api, "lookup_food_by_barcode", "Barcode (EAN or UPC)"
+            ),
+            "parse_food_description": lambda: _food_text_query(
+                api, "parse_food_description", "What did you eat"
+            ),
+            "get_recent_foods": _web(api, "get_recent_foods", lambda: (_today(),)),
+            "get_nutrition_meals_range": _web(
+                api, "get_nutrition_meals_range", lambda: (_week_ago(), _today())
+            ),
+            "get_weekly_calorie_summary": _web(
+                api, "get_weekly_calorie_summary", lambda: (_today(),)
+            ),
+            "get_nutrition_metadata": _web(api, "get_nutrition_metadata"),
+            "get_nutrition_countries_and_languages": _web(
+                api, "get_nutrition_countries_and_languages"
+            ),
+            "get_micronutrient_guidance": lambda: get_micronutrient_guidance_data(api),
+            "get_custom_food_serving_units": _web(api, "get_custom_food_serving_units"),
+            "log_food": lambda: log_food_data(api),
+            "update_food_log": lambda: update_food_log_data(api),
+            "delete_food_logs": lambda: delete_food_logs_data(api),
+            "quick_add_food": lambda: quick_add_food_data(api),
+            "copy_food_logs": lambda: copy_food_logs_data(api),
+            "move_food_logs": lambda: move_food_logs_data(api),
+            "recognize_food_image": lambda: recognize_food_image_data(api),
+            "update_nutrition_meals": lambda: update_nutrition_meals_data(api),
+            "update_nutrition_settings": lambda: update_nutrition_settings_data(api),
+            "calculate_nutrition_goals": _web(
+                api,
+                "calculate_nutrition_goals",
+                lambda: ("LOSS", 80000, 75000),
+                lambda: {
+                    "weight_change_rate_grams": 250,
+                    "activity_level": "MODERATELY_ACTIVE",
+                },
+            ),
         }
 
         if key in api_methods:
