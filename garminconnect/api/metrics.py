@@ -5,6 +5,8 @@ from typing import Any
 
 from ._common import (
     DATE_FORMAT_STR,
+    VALID_EXERCISE_STATS_AGGREGATIONS,
+    _validate_choice,
     _validate_date_format,
     _validate_date_range,
     _validate_positive_integer,
@@ -790,8 +792,9 @@ class MetricsMixin(GarminBase):
         ?startDate&endDate.
         """
         start, end = _validate_date_range(start, end)
-        if aggregation not in {"daily", "monthly"}:
-            raise ValueError("aggregation must be 'daily' or 'monthly'")
+        aggregation = _validate_choice(
+            aggregation, VALID_EXERCISE_STATS_AGGREGATIONS, "aggregation"
+        )
         url = (
             f"{self.garmin_connect_fitnessstats_service_url}/vbt-stats/one-rep-max/"
             f"{exercise_type.strip().upper()}/{aggregation}"
@@ -818,8 +821,9 @@ class MetricsMixin(GarminBase):
         such as ``strength_training`` or ``hiit``.
         """
         start, end = _validate_date_range(start, end)
-        if aggregation not in {"daily", "monthly"}:
-            raise ValueError("aggregation must be 'daily' or 'monthly'")
+        aggregation = _validate_choice(
+            aggregation, VALID_EXERCISE_STATS_AGGREGATIONS, "aggregation"
+        )
         activity_type = _validate_sport_key(activity_type, "activity_type").lower()
         url = (
             f"{self.garmin_connect_fitnessstats_service_url}/fitnessstats/activity/"
