@@ -45,6 +45,8 @@ page.
 
 ### Fixed
 
+- **The login ticket no longer reaches logs or error messages after MFA**: when the token exchange after an MFA code failed and the fallback request then failed on the network, the raw `requests` error, whose text holds the request URL with its `?ticket=ST-...` login ticket, left `login()` and `resume_login()` unredacted and was logged by `Garmin.login()`. The error is now raised as a `GarminConnectConnectionError` with the ticket redacted and without the original exception attached. With `prompt_mfa`, such a failure now moves on to the next login strategy, as a token rejected after MFA already did, instead of ending `login()`.
+
 - **`login()` with `return_on_mfa=True` now loads the profile when no MFA is needed**: it returned straight after the credential login, so `display_name`, `profile_id` and the timezone stayed unset and calls that need them failed. A login that installs another account's tokens now also drops the previous account's profile and per-account caches. (#496)
 
 - **Strength workout weights are sent in kilograms**: `create_strength_exercise_step()` and `create_strength_timed_step()` multiplied `weight_kg` by 1000 before sending it, so a 120 kg target showed as 120,000 kg in Garmin Connect. Workout templates take `weightValue` in the unit named by `weightUnit`, so the value is now sent as is. Completed-activity exercise sets still report weight in grams. Tested live by uploading a workout and reading it back. (#505)
