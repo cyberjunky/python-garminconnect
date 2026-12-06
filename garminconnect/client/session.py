@@ -145,12 +145,21 @@ class SessionMixin(_ClientState):
             self.cs = sess
 
         svc = service_url or self._ios_service_url
-        self.cs.get(
-            svc,
-            params={"ticket": ticket},
-            allow_redirects=True,
-            timeout=30,
-        )
+        try:
+            self.cs.get(
+                svc,
+                params={"ticket": ticket},
+                allow_redirects=True,
+                timeout=30,
+            )
+        except Exception as e:
+            # The request URL carries the CAS service ticket, and ``requests``
+            # embeds that URL in its exception text. Neither the raw text nor
+            # the exception chain (``from e``) may reach logs or callers, so
+            # re-raise a redacted error with the chain suppressed.
+            raise GarminConnectConnectionError(
+                f"JWT_WEB ticket consumption failed: {_sanitize_exception_text(e)}"
+            ) from None
 
         jwt_web = _jwt_web_from_cookies(self.cs.cookies)
         if not jwt_web:
