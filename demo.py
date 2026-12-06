@@ -523,6 +523,10 @@ menu_categories = {
                 "desc": "Earliest and latest stamina curve, last 30 days",
                 "key": "get_stamina_curve_change",
             },
+            "v": {
+                "desc": "Strength totals per exercise and day, last 30 days",
+                "key": "get_exercise_stats",
+            },
         },
     },
     "5": {
@@ -1070,6 +1074,30 @@ menu_categories = {
             "c": {
                 "desc": "Convert latest activity to a course (not saved)",
                 "key": "convert_activity_to_course",
+            },
+            "d": {
+                "desc": "Full-resolution track of latest activity",
+                "key": "get_activity_polyline_full_resolution",
+            },
+            "e": {
+                "desc": "Time in each bike gear, latest activity",
+                "key": "get_activity_time_in_gear",
+            },
+            "f": {
+                "desc": "Time in stamina zones by speed, latest activity",
+                "key": "get_activity_stamina_time_in_zones",
+            },
+            "g": {
+                "desc": "Connect IQ data fields of latest activity",
+                "key": "get_activity_connect_iq_fields",
+            },
+            "h": {
+                "desc": "Workouts linked to latest activity",
+                "key": "get_activity_workouts",
+            },
+            "i": {
+                "desc": "Activity type for FIT sport 1, sub-sport 0",
+                "key": "get_activity_type_for_fit_sport",
             },
         },
     },
@@ -6506,6 +6534,9 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 api, "get_available_metrics", lambda: (_month_ago(), _today())
             ),
             "get_one_rep_max": _web(api, "get_one_rep_max"),
+            "get_exercise_stats": _web(
+                api, "get_exercise_stats", lambda: (_month_ago(), _today())
+            ),
             "get_glucose_data": _web(api, "get_glucose_data", lambda: (_today(),)),
             "get_daily_stats": _web(
                 api, "get_daily_stats", lambda: (_week_ago(), _today(), "STEPS")
@@ -6674,6 +6705,30 @@ def execute_api_call(api: Garmin, key: str) -> None:
             ),
             "get_activity_segments": _web(
                 api, "get_activity_segments", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_polyline_full_resolution": _web(
+                api,
+                "get_activity_polyline_full_resolution",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_activity_time_in_gear": _web(
+                api, "get_activity_time_in_gear", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_stamina_time_in_zones": _web(
+                api,
+                "get_activity_stamina_time_in_zones",
+                lambda: (_latest_activity_id(api), "speed"),
+            ),
+            "get_activity_connect_iq_fields": _web(
+                api,
+                "get_activity_connect_iq_fields",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_activity_workouts": _web(
+                api, "get_activity_workouts", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_type_for_fit_sport": _web(
+                api, "get_activity_type_for_fit_sport", lambda: (1, 0)
             ),
             "get_personal_records_for_activity": _web(
                 api,
