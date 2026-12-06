@@ -8,12 +8,16 @@ from requests import HTTPError
 
 from ..exceptions import (
     GarminConnectConnectionError,
+    GarminConnectConsentRequiredError,
     GarminConnectInvalidFileFormatError,
+    _consent_reason_code,
 )
 from ._common import (
     MAX_ACTIVITY_LIMIT,
     MAX_PAGINATED_REQUESTS,
+    VALID_STAMINA_ZONE_METRICS,
     _coerce_positive_id,
+    _validate_choice,
     _validate_date_format,
     _validate_date_range,
     _validate_non_negative_integer,
@@ -32,6 +36,22 @@ ACTIVITY_IMAGE_TYPES = {
     ".jpg": "image/jpeg",
     ".png": "image/png",
 }
+
+
+def _consent_error(
+    error: Exception, message: str
+) -> GarminConnectConsentRequiredError | None:
+    """Return a consent error for a 412 with a consent reason code, else None."""
+    response = getattr(error, "response", None)
+    if getattr(response, "status_code", None) != 412:
+        return None
+    reason_code = _consent_reason_code(response)
+    if reason_code is None:
+        return None
+    consent_exc = GarminConnectConsentRequiredError(message)
+    consent_exc.response = response
+    consent_exc.reason_code = reason_code
+    return consent_exc
 
 
 class ActivitiesMixin(GarminBase):
@@ -249,6 +269,12 @@ class ActivitiesMixin(GarminBase):
                     files = {"file": (file_base_name, file_handle)}
                     url = self.garmin_connect_upload
                     return self.client.post("connectapi", url, files=files, api=True)
+            except HTTPError as e:
+                # HTTPError is an OSError too; it is not a file read failure.
+                consent_exc = _consent_error(e, f"Upload error: {e}")
+                if consent_exc is not None:
+                    raise consent_exc from e
+                raise GarminConnectConnectionError(f"Upload error: {e}") from e
             except OSError as e:
                 raise GarminConnectConnectionError(
                     f"Failed to read file {activity_path}: {e}"
@@ -338,11 +364,16 @@ class ActivitiesMixin(GarminBase):
                     result: dict[str, Any] = response.json()
                     return result
                 return {"status": "uploaded", "fileName": file_base_name}
+        except GarminConnectConsentRequiredError:
+            raise
         except (HTTPError, GarminConnectConnectionError) as e:
             if isinstance(e, GarminConnectConnectionError):
                 status = getattr(getattr(e, "response", None), "status_code", None)
             else:
                 status = getattr(getattr(e, "response", None), "status_code", None)
+            consent_exc = _consent_error(e, f"Import error: {e}")
+            if consent_exc is not None:
+                raise consent_exc from e
             if status == 409:
                 logger.info("Activity already exists (duplicate): %s", file_base_name)
                 raise GarminConnectConnectionError(
@@ -937,6 +968,74 @@ class ActivitiesMixin(GarminBase):
         activity_id = str(_coerce_positive_id(activity_id, "activity_id"))
         url = f"{self.garmin_connect_activity}/polyline/{activity_id}"
         logger.debug("Requesting polyline for %s", activity_id)
+        return self.connectapi(url)
+
+    def get_activity_polyline_full_resolution(
+        self, activity_id: int | str
+    ) -> dict[str, Any]:
+        """Return every recorded track point of an activity.
+
+        GET /activity-service/activity/{activityId}/polyline/full-resolution.
+        ``polyline`` is a list of ``[timestamp_ms, latitude, longitude]``
+        points, and ``minLat``, ``maxLat``, ``minLon`` and ``maxLon`` bound
+        the track.
+        """
+        return self._activity_subresource(activity_id, "polyline/full-resolution")
+
+    def get_activity_time_in_gear(self, activity_id: int | str) -> list[dict[str, Any]]:
+        """Return the time spent in each bike gear.
+
+        GET /activity-service/activity/{activityId}/timeInGear. Only rides
+        recorded with electronic shifting have this; for others the list is
+        empty.
+        """
+        return self._activity_subresource(activity_id, "timeInGear")
+
+    def get_activity_stamina_time_in_zones(
+        self, activity_id: int | str, metric: str = "speed"
+    ) -> list[dict[str, Any]]:
+        """Return the time spent in each stamina zone, by speed or by power.
+
+        GET /activity-service/activity/{activityId}/stamina-time-in-zones/{metric}
+        where ``metric`` is ``"speed"`` or ``"power"``. The list is empty for
+        an activity without stamina data.
+        """
+        metric = _validate_choice(metric, VALID_STAMINA_ZONE_METRICS, "metric")
+        return self._activity_subresource(
+            activity_id, f"stamina-time-in-zones/{metric}"
+        )
+
+    def get_activity_connect_iq_fields(
+        self, activity_id: int | str
+    ) -> list[dict[str, Any]]:
+        """Return display info for the Connect IQ data fields of an activity.
+
+        GET /activity-service/activity/{activityId}/connectIQDisplayInfo. The
+        list is empty when no Connect IQ fields were recorded.
+        """
+        return self._activity_subresource(activity_id, "connectIQDisplayInfo")
+
+    def get_activity_workouts(self, activity_id: int | str) -> list[dict[str, Any]]:
+        """Return the workouts linked to an activity.
+
+        GET /activity-service/activity/{activityId}/workouts. The list is
+        empty when the activity was not recorded from a workout.
+        """
+        return self._activity_subresource(activity_id, "workouts")
+
+    def get_activity_type_for_fit_sport(
+        self, sport: int, sub_sport: int = 0
+    ) -> dict[str, Any]:
+        """Return the Connect activity type for a FIT sport and sub-sport.
+
+        GET /activity-service/activity/activityType/{sport}/{subSport}. For
+        example sport 1 with sub-sport 0 is ``running`` and sport 2 with
+        sub-sport 0 is ``cycling``.
+        """
+        sport = _validate_non_negative_integer(sport, "sport")
+        sub_sport = _validate_non_negative_integer(sub_sport, "sub_sport")
+        url = f"{self.garmin_connect_activity}/activityType/{sport}/{sub_sport}"
+        logger.debug("Requesting activity type for FIT sport %s/%s", sport, sub_sport)
         return self.connectapi(url)
 
     def get_adjacent_activities(self, activity_id: int | str) -> dict[str, Any]:

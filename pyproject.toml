@@ -67,6 +67,7 @@ module = [
     "test_cassette_sanitization",
     "test_activity_details",
     "test_demo_security",
+    "test_nutrition",
     "conftest",
 ]
 disallow_untyped_defs = false

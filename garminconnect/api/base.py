@@ -22,10 +22,13 @@ from ..exceptions import (
     GarminConnectTooManyRequestsError,
 )
 from ._common import (
+    VALID_CONSENT_FEATURE_TYPES,
     _coerce_positive_id,
     _handle_api_errors,
     _is_legacy_garth_tokenstore,
     _looks_like_json,
+    _validate_consent_locale,
+    _validate_consent_type_id,
     _validate_date_format,
     logger,
 )
@@ -383,6 +386,9 @@ class GarminBase:
         self.garmin_connect_health_snapshot_url = "/wellnessactivity-service/activity"
         self.garmin_connect_nutrition_url = "/nutrition-service"
         self.garmin_connect_blood_pressure_url = "/bloodpressure-service/bloodpressure"
+        self.garmin_connect_health_status_url = (
+            "/healthstatus-service/healthstatus/summary"
+        )
         self.garmin_connect_goal_service_url = "/goal-service/goal"
         self.garmin_connect_badge_url = "/badge-service/badge"
         self.garmin_connect_badge_challenge_url = "/badgechallenge-service"
@@ -395,6 +401,14 @@ class GarminBase:
             "/privacysettings-service/privacy-settings"
         )
         self.garmin_connect_jetlag_url = "/jetlag-service/jetlag"
+        self.garmin_connect_consent_feature_url = "/gdprconsent-service/feature"
+        self.garmin_connect_consent_url = "/gdprconsent-service/consent"
+        # The web app reads consent text from connect.<domain> itself, not
+        # through connectapi.
+        self.garmin_connect_consent_text_url = (
+            f"https://connect.{'garmin.cn' if is_cn else 'garmin.com'}"
+            "/consentTextServices/consentText"
+        )
         self.garmin_connect_ecg_url = (
             f"https://ghs.{'garmin.cn' if is_cn else 'garmin.com'}/ghs/ecg/v1/ecg"
         )
@@ -431,6 +445,9 @@ class GarminBase:
         # lazily by get_user_timezone(); None until then or when unavailable.
         self.time_zone: str | None = None
         self._time_zone_loaded = False
+        # Bumped on every profile load and logout, so per-account caches can
+        # tell sessions apart even when two accounts have no display name.
+        self._session_generation = 0
 
     @functools.cached_property
     def typed(self) -> "TypedGarmin":
@@ -481,6 +498,11 @@ class GarminBase:
 
         """
         tokenstore = tokenstore or os.getenv("GARMINTOKENS")
+        if not tokenstore and (not self.username or not self.password):
+            # Nothing could replace the current tokens, so the profile of
+            # the account that is logged in stays as it is.
+            raise GarminConnectAuthenticationError("Username and password are required")
+        tokens_before = self._token_state()
 
         try:
             mfa_status = None
@@ -536,6 +558,12 @@ class GarminBase:
                     )
                     tokens_loaded = False
 
+            # A load that changed the tokens (even one that failed halfway)
+            # may belong to another account, so the last account's profile
+            # and caches must not carry over.
+            if self._token_state() != tokens_before:
+                self._forget_account()
+
             # If tokens weren't loaded (or failed to load), use credentials
             if not tokens_loaded:
                 # Validate credentials before attempting login
@@ -554,24 +582,30 @@ class GarminBase:
                     )
 
                 if self.return_on_mfa:
-                    mfa_status, _legacy_token = self.client.login(
+                    mfa_status, _legacy_token = self._switch_account(
+                        self.client.login,
                         self.username,
                         self.password,
                         return_on_mfa=self.return_on_mfa,
                     )
-                    # In MFA early-return mode, profile/settings are not loaded yet
-                    return mfa_status, _legacy_token
-                if tokenstore_path is not None:
-                    self.client._tokenstore_path = tokenstore_path
-                mfa_status, _legacy_token = self.client.login(
-                    self.username,
-                    self.password,
-                    prompt_mfa=self.prompt_mfa,
-                )
-                # Persist tokens so next run restores without re-login/MFA
-                if tokenstore_path is not None:
-                    with contextlib.suppress(Exception):
-                        self.client.dump(tokenstore_path)
+                    if mfa_status is not None:
+                        # MFA is pending ("needs_mfa"); the profile loads
+                        # once resume_login() completes.
+                        return mfa_status, _legacy_token
+                    # (None, None): no MFA was needed, so load the profile below.
+                else:
+                    if tokenstore_path is not None:
+                        self.client._tokenstore_path = tokenstore_path
+                    mfa_status, _legacy_token = self._switch_account(
+                        self.client.login,
+                        self.username,
+                        self.password,
+                        prompt_mfa=self.prompt_mfa,
+                    )
+                    # Persist tokens so next run restores without re-login/MFA
+                    if tokenstore_path is not None:
+                        with contextlib.suppress(Exception):
+                            self.client.dump(tokenstore_path)
                 # Continue to load profile/settings below
 
             # Ensure profile is loaded (tokenstore path may not populate it).
@@ -594,6 +628,7 @@ class GarminBase:
                     "performing a fresh login."
                 )
                 self.client._clear_auth_state()
+                self._forget_account()
                 if tokenstore_path is not None:
                     self.client._tokenstore_path = tokenstore_path
                 mfa_status, _legacy_token = self.client.login(
@@ -700,6 +735,61 @@ class GarminBase:
         self.full_name = prof.get("fullName", "")
         profile_id = prof.get("profileId")
         self.profile_id = profile_id if isinstance(profile_id, int) else None
+        # This may be another account: drop the old timezone (it is loaded
+        # again lazily) and any per-account caches.
+        self.time_zone = None
+        self._time_zone_loaded = False
+        self._session_generation += 1
+
+    def _token_state(self) -> tuple[Any, ...]:
+        """Return what decides which account requests run as.
+
+        Requests send the DI token when there is one, so the web session only
+        counts while there is none.
+        """
+        c = self.client
+        di_token = getattr(c, "di_token", None)
+        return (
+            di_token,
+            getattr(c, "di_refresh_token", None),
+            getattr(c, "di_client_id", None),
+            getattr(c, "jwt_web", None),
+            None if di_token else getattr(c, "cs", None),
+        )
+
+    def _switch_account(self, call: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run a client login call, which may install another account's tokens.
+
+        On success the last account's profile and caches are dropped. On
+        failure they are dropped only if the call changed the tokens or web
+        session: a call refused before touching them (a rejected MFA code, a
+        login while an MFA login is pending) leaves the current session, and
+        its profile, as they were.
+        """
+        before = self._token_state()
+        try:
+            result = call(*args, **kwargs)
+        except Exception:
+            if self._token_state() != before:
+                self._forget_account()
+            raise
+        self._forget_account()
+        return result
+
+    def _forget_account(self) -> None:
+        """Drop the profile and per-account caches of the last login.
+
+        The timezone is loaded again lazily, and bumping the session
+        generation invalidates caches keyed on it (such as the nutrition
+        locale).
+        """
+        self.display_name = None
+        self.full_name = None
+        self.unit_system = None
+        self.profile_id = None
+        self.time_zone = None
+        self._time_zone_loaded = False
+        self._session_generation += 1
 
     def _load_profile_and_settings(self) -> None:
         """Fetch social profile and user settings, populating display name,
@@ -736,7 +826,9 @@ class GarminBase:
         another process, finish the login; it holds session cookies, so store
         it as securely as a password.
         """
-        mfa_status, _legacy_token = self.client.resume_login(client_state, mfa_code)
+        mfa_status, _legacy_token = self._switch_account(
+            self.client.resume_login, client_state, mfa_code
+        )
 
         # The client already verifies the token against the API tier; if we reach
         # this point the token is good. Load profile/settings normally and let
@@ -771,6 +863,35 @@ class GarminBase:
                 "a display name, so this request cannot be made."
             )
         return quote(self.display_name, safe="")
+
+    def _require_profile_id(self) -> int:
+        """Return profile_id, reloading the profile if unset.
+
+        Some write payloads must name the user's profile, so one reload is
+        attempted before giving up rather than sending a body without it.
+        """
+        if self.profile_id is None:
+            try:
+                self._load_social_profile()
+            except (
+                GarminConnectAuthenticationError,
+                GarminConnectTooManyRequestsError,
+            ):
+                # Already classified: the caller must see a rejected token or
+                # a rate limit as such, not as a connection error.
+                raise
+            except Exception as e:
+                raise GarminConnectConnectionError(
+                    "Could not load the Garmin social profile, so the profile "
+                    "id required for this request is unavailable. "
+                    "Please log in again."
+                ) from e
+        if self.profile_id is None:
+            raise GarminConnectConnectionError(
+                "Profile id is not set. Your Garmin profile did not include "
+                "a profile id, so this request cannot be made."
+            )
+        return self.profile_id
 
     def get_full_name(self) -> str | None:
         """Return full name of the authenticated user."""
@@ -1013,6 +1134,140 @@ class GarminBase:
         logger.debug("Requesting usage indicators")
         return self.connectapi(url)
 
+    def get_consent_feature(self, feature_type: str) -> dict[str, Any]:
+        """Return the account's consent record for one feature.
+
+        GET /gdprconsent-service/feature/{featureType}, where ``feature_type`` is
+        UPLOAD, INSIGHTS, ADAPTIVE_TRAINING_PLAN, PRODUCT_IMPROVEMENT_DATA_USAGE,
+        AUTO_ACTIVITY_DETECTION, POPULARITY_ROUTING or CONNECT_AUTO_APPROVE_FOLLOWER.
+        """
+        if not isinstance(feature_type, str):
+            raise ValueError("feature_type must be a string")
+        feature_type = feature_type.strip().upper()
+        if feature_type not in VALID_CONSENT_FEATURE_TYPES:
+            raise ValueError(
+                f"feature_type must be one of {sorted(VALID_CONSENT_FEATURE_TYPES)}"
+            )
+        url = f"{self.garmin_connect_consent_feature_url}/{feature_type}"
+        logger.debug("Requesting consent feature %s", feature_type)
+        return self.connectapi(url)
+
+    def get_upload_consent(self) -> dict[str, Any]:
+        """Return the account's upload consent record.
+
+        GET /gdprconsent-service/feature/UPLOAD.
+        """
+        return self.get_consent_feature("UPLOAD")
+
+    def has_upload_consent(self) -> bool:
+        """Return True when the account owner has granted upload consent.
+
+        Granted means ``userOption`` is ``"opt-in"``. ``"opt-out"`` is either
+        never answered (``sourceType: "DEFAULT"``) or declined
+        (``sourceType: "CUSTOMER"``).
+        """
+        record = self.get_upload_consent()
+        return isinstance(record, dict) and record.get("userOption") == "opt-in"
+
+    def get_consent_text(
+        self, consent_type_id: str = "DI_CONNECT_UPLOAD", locale: str = "en-US"
+    ) -> list[dict[str, Any]]:
+        """Return the text of a consent, including the version to agree to.
+
+        GET https://connect.garmin.com/consentTextServices/consentText with
+        ``consentTypeId`` and ``locale``. Returns a list; each item's
+        ``version`` is what ``grant_upload_consent()`` and
+        ``decline_upload_consent()`` send as ``consentVersion``, and
+        ``consentCopyBlocks`` holds the text the web app shows.
+        """
+        consent_type_id = _validate_consent_type_id(consent_type_id)
+        locale = _validate_consent_locale(locale)
+        params = {"consentTypeId": consent_type_id, "locale": locale}
+        logger.debug("Requesting consent text %s/%s", consent_type_id, locale)
+        return self.connectapi(self.garmin_connect_consent_text_url, params=params)
+
+    def _upload_consent_version(
+        self, consent_version: int | str | None, locale: str
+    ) -> str:
+        """Validate ``consent_version``, or read the current one from the text."""
+        if consent_version is not None:
+            return str(_coerce_positive_id(consent_version, "consent_version"))
+        texts = self.get_consent_text("DI_CONNECT_UPLOAD", locale)
+        versions = []
+        for item in texts if isinstance(texts, list) else []:
+            version = item.get("version") if isinstance(item, dict) else None
+            text = "" if isinstance(version, bool) else str(version).strip()
+            if text.isascii() and text.isdigit():
+                versions.append(int(text))
+        if not versions:
+            raise GarminConnectConnectionError(
+                "Upload consent text has no usable version; pass consent_version"
+            )
+        # Use the newest version if Garmin ever lists more than one.
+        return str(max(versions))
+
+    def grant_upload_consent(
+        self, consent_version: int | str | None = None, locale: str = "en-US"
+    ) -> dict[str, Any]:
+        """Grant upload consent (storage and processing of uploaded data).
+
+        POST /gdprconsent-service/consent/grant with
+        ``{"consentTypeId": "DI_CONNECT_UPLOAD", "consentLocale", "consentVersion"}``,
+        which is what the web app's "Agree" sends. Without ``consent_version``
+        the newest version listed by ``get_consent_text()`` is used. Returns the
+        consent with ``consentState: "GRANTED"``. Granting cannot be undone
+        with this library: ``decline_upload_consent()`` is refused (406) once
+        consent is granted, and withdrawing it in Garmin Connect deletes the
+        account's data. It does not change the device upload preference
+        (``account.deviceSync``), which the web app sets separately.
+        """
+        locale = _validate_consent_locale(locale)
+        version = self._upload_consent_version(consent_version, locale)
+        payload = {
+            "consentTypeId": "DI_CONNECT_UPLOAD",
+            "consentLocale": locale,
+            "consentVersion": version,
+        }
+        logger.debug("Granting upload consent version %s", version)
+        return self.client.post(
+            "connectapi",
+            f"{self.garmin_connect_consent_url}/grant",
+            json=payload,
+            api=True,
+        )
+
+    def decline_upload_consent(
+        self, consent_version: int | str | None = None, locale: str = "en-US"
+    ) -> dict[str, Any]:
+        """Decline upload consent without deleting any data.
+
+        POST /gdprconsent-service/consent/revoke/DI_CONNECT_UPLOAD/false with
+        ``{"consentTypeId": "DI_CONNECT_UPLOAD", "clientIndicator": false,
+        "consentLocale", "consentVersion"}``, which is what the web app's
+        "Do Not Agree" sends. The reply seen was ``consentState: "REVOKED"``
+        with ``deleteStatus: "NOT_REQUIRED"``: no data was deleted. It only
+        works while consent has not been granted; once it has, Garmin answers
+        406 "Deletion Prompt Required", because withdrawing granted consent
+        deletes the account's data, which this library does not offer. Writes
+        such as uploads may be refused afterwards; ``grant_upload_consent()``
+        undoes it. Without ``consent_version`` the newest version listed by
+        ``get_consent_text()`` is used. It does not change the device upload preference
+        (``account.deviceSync``), which the web app sets separately.
+        """
+        locale = _validate_consent_locale(locale)
+        version = self._upload_consent_version(consent_version, locale)
+        payload = {
+            "consentTypeId": "DI_CONNECT_UPLOAD",
+            "clientIndicator": False,
+            "consentLocale": locale,
+            "consentVersion": version,
+        }
+        # The trailing "false" is fixed: this method never asks Garmin to
+        # delete the account's data.
+        url = f"{self.garmin_connect_consent_url}/revoke/DI_CONNECT_UPLOAD/false"
+        logger.debug("Declining upload consent version %s", version)
+        return self.client.post("connectapi", url, json=payload, api=True)
+
     def logout(self, tokenstore: str | None = None) -> None:
         """Clear in-memory auth state and any cached tokens on disk.
 
@@ -1033,12 +1288,7 @@ class GarminBase:
         self.client._clear_auth_state()
         self.username = None
         self.password = None
-        self.display_name = None
-        self.full_name = None
-        self.unit_system = None
-        self.profile_id = None
-        self.time_zone = None
-        self._time_zone_loaded = False
+        self._forget_account()
 
         tokenstore = tokenstore or os.getenv("GARMINTOKENS")
         if not tokenstore or _looks_like_json(tokenstore):
