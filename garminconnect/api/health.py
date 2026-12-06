@@ -842,7 +842,7 @@ class HealthMixin(GarminBase):
             ),
             "name": current.get("name") if new_name is None else new_name,
             "sleepRelated": (
-                bool(current.get("sleepRelated")) if new_sleep is None else new_sleep
+                current.get("sleepRelated") if new_sleep is None else new_sleep
             ),
         }
         url = f"{self.garmin_connect_lifestyle_behaviors_url}/{behavior_id}"
