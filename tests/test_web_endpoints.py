@@ -868,7 +868,7 @@ def test_activity_detail_reads_reject_bad_ids(api, method, bad):
     [
         (
             lambda g: g.get_activity_stamina_time_in_zones(1, "heart"),
-            "speed' or 'power",
+            "metric must be one of",
         ),
         (lambda g: g.get_activity_type_for_fit_sport(-1), "sport"),
         (lambda g: g.get_activity_type_for_fit_sport(1, -1), "sub_sport"),
@@ -880,4 +880,3 @@ def test_activity_detail_reads_reject_bad_arguments(api, call, message):
     with pytest.raises(ValueError, match=message):
         call(g)
     assert rec.calls == []
-
