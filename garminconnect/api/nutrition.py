@@ -932,6 +932,8 @@ class NutritionMixin(GarminBase):
             key: None if value is None else _amount(value, key)
             for key, value in (("carbs", carbs), ("protein", protein), ("fat", fat))
         }
+        if calories == 0 and not any(macros.values()):
+            raise ValueError("a quick add needs calories or at least one macro")
         item: dict[str, Any] = {
             "name": (name.strip() or None) if name is not None else None,
             "logId": None,

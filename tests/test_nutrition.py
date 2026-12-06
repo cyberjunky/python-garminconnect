@@ -2008,3 +2008,13 @@ def test_copy_checks_the_target_before_reading(wapi, kwargs):
     with pytest.raises(ValueError):
         g.copy_food_logs("2026-12-04", "2026-12-05", "aaa111", **kwargs)
     assert (len(rec.calls), len(client.calls)) == (reads, sent)
+
+
+def test_quick_add_refuses_an_empty_entry(wapi):
+    g, _, client = wapi
+    sent = len(client.calls)
+    with pytest.raises(ValueError, match="calories or at least one macro"):
+        g.quick_add_food("2026-12-04", 11, 0)
+    assert len(client.calls) == sent
+    g.quick_add_food("2026-12-04", 11, 0, protein=10)
+    assert len(client.calls) == sent + 1
