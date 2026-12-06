@@ -140,6 +140,7 @@ account and read back.
 | Method | Request | Notes | Verified |
 |---|---|---|---|
 | `get_lifestyle_behaviors(cdate)` | `GET /lifestylelogging-service/behaviours/{date}` | Built-in and custom behaviors: `behaviourId`, `name`, `category`, `measurementType` (`NONE` yes/no, `QUANTITY` count), `subTypes`, `tracked`. | yes |
+| `get_lifestyle_logging_stats(start, end)` | `GET /lifestylelogging-service/behaviours/stats/{start}/{end}` | `completionStats`: `calendarDate`, `totalTracking`, `completedTracking` per day; days without lifestyle data are left out. Garmin rejects more than 31 days between the dates (400); the method raises `ValueError` first. | yes |
 | `set_tracked_lifestyle_behaviors(behavior_ids, cdate=None)` | `PUT /lifestylelogging-service/trackedBehaviours` with `{"trackedBehaviours": [ids], "calendarDate", "userProfilePk"}` | Replaces the whole list; `[]` untracks all. `userProfilePk` is the account's profile id. Logs only appear for behaviors tracked on that date. | yes |
 | `log_lifestyle_behavior(behavior_id, cdate, logged=True, amount=None, sub_type_amounts=None)` | `PUT /lifestylelogging-service/dailyLog/{behaviourId}/{date}` with `{"logStatus": "YES"\|"NO", "updateTimestamp"[, "details"]}` | `details` is `[{"amount"}]` or `[{"subTypeId", "subTypeName", "amount"}]`; Garmin rejects amounts outside 1-25 (400). 204. | yes |
 | `clear_lifestyle_behavior_log(behavior_id, cdate)` | `DELETE /lifestylelogging-service/dailyLog/{behaviourId}/{date}` | 204. | yes |

@@ -505,7 +505,10 @@ def _lifestyle_behavior_name(name: Any, label: str) -> str:
 
 def _lifestyle_measurement_type(measurement_type: Any, label: str) -> str:
     """Validate a lifestyle behavior measurement type (NONE or QUANTITY)."""
-    if measurement_type not in VALID_LIFESTYLE_MEASUREMENT_TYPES:
+    if (
+        not isinstance(measurement_type, str)
+        or measurement_type not in VALID_LIFESTYLE_MEASUREMENT_TYPES
+    ):
         raise ValueError(
             f"{label} measurement_type must be one of "
             f"{sorted(VALID_LIFESTYLE_MEASUREMENT_TYPES)}, got: {measurement_type!r}"

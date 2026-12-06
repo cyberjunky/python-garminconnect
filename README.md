@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **366 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **367 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,11 +52,11 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 444 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 445 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
-- **Daily Health & Activity**: 42 methods (today's health data plus daily calories, resting HR and sleep ranges, editing when a night started and ended, Health Status, today's Body Battery message, stress logged by hand, blood pressure categories, adding and editing a night of sleep, sleep notes, naps, lifestyle logging)
+- **Daily Health & Activity**: 43 methods (today's health data plus daily calories, resting HR and sleep ranges, editing when a night started and ended, Health Status, today's Body Battery message, stress logged by hand, blood pressure categories, adding and editing a night of sleep, sleep notes, naps, lifestyle logging, lifestyle logging and how much of it was done each day)
 - **Advanced Health Metrics**: 35 methods (fitness metrics, HRV, VO2, FTP range, training readiness, training zones, running tolerance, training load balance, daily training status, activity training load)
 - **Historical Data & Trends**: 33 methods (date range queries, weekly aggregates, strength totals per exercise, stamina curve change, sleep scores)
 - **Activities & Workouts**: 39 methods (comprehensive activity, workout management, typed workout uploads including strength and swim CSS targets, in-place edit, scheduling, push to device, import, activity type/subtype filtering, earliest-upcoming-workout lookup, activity photos: list, add and remove)
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (366 API methods)
+python3 ./demo.py      # comprehensive demo (367 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-444 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+445 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -176,7 +176,7 @@ python3 ./demo.py      # comprehensive demo (366 API methods)
 
 </details>
 
-<details><summary><b>Daily health & wellness</b> (97)</summary>
+<details><summary><b>Daily health & wellness</b> (98)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -233,6 +233,7 @@ python3 ./demo.py      # comprehensive demo (366 API methods)
 | `get_lifestyle_auto_logging()` | Return the lifestyle auto-logging setting as `{"key", "value"}`. |
 | `get_lifestyle_behaviors(cdate)` | Return every lifestyle logging behavior, built-in and custom. |
 | `get_lifestyle_logging_data(cdate)` | Return lifestyle logging data for 'cdate' format 'YYYY-MM-DD'. |
+| `get_lifestyle_logging_stats(start, end)` | Return how many tracked behaviors were logged on each day of a range. |
 | `get_lifetime_totals()` | Return lifetime totals (distance, steps, calories, active days, ...). |
 | `get_manual_stress_levels(start, end)` | Return the stress levels the user logged by hand in a date range. |
 | `get_monthly_steps(end=None, months=12)` | Return monthly step totals for `months` months ending at `end`. |
@@ -1123,7 +1124,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 366 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 367 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 
