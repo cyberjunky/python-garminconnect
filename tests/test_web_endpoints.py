@@ -786,6 +786,45 @@ def test_upload_dog_photo_sends_photo_part(writer, monkeypatch, tmp_path):
         g.upload_dog_photo(4242, str(photo))
 
 
+# --- Strength totals per exercise ----------------------------------------------
+
+_EXERCISES = "/fitnessstats-service/fitnessstats/activity/exercises"
+
+
+@pytest.mark.parametrize(
+    ("args", "path"),
+    [
+        ((), f"{_EXERCISES}/daily/strength_training"),
+        (("monthly",), f"{_EXERCISES}/monthly/strength_training"),
+        (("daily", "HIIT"), f"{_EXERCISES}/daily/hiit"),
+        (("monthly", " strength_training "), f"{_EXERCISES}/monthly/strength_training"),
+    ],
+)
+def test_exercise_stats_sends_the_app_request(api, args, path):
+    g, rec = api
+    rec.result = [{"calendarDate": "2026-10-01", "exerciseSummaries": []}]
+    assert g.get_exercise_stats("2026-09-16", "2026-10-16", *args) == rec.result
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == {"startDate": "2026-09-16", "endDate": "2026-10-16"}
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (("2026-10-16", "2026-09-16"), "after"),
+        (("16-09-2026", "2026-10-16"), "cdate|start|format|YYYY"),
+        (("2026-09-16", "2026-10-16", "weekly"), "aggregation must be one of"),
+        (("2026-09-16", "2026-10-16", "daily", "../x"), "letters and underscores"),
+        (("2026-09-16", "2026-10-16", "daily", "hiit2"), "letters and underscores"),
+        (("2026-09-16", "2026-10-16", "daily", ""), "non-empty"),
+    ],
+)
+def test_exercise_stats_rejects_bad_arguments(api, args, message):
+    g, rec = api
+    with pytest.raises(ValueError, match=message):
+        g.get_exercise_stats(*args)
+
 # --- Activity details and dives ----------------------------------------------
 
 _ACT = "/activity-service/activity"
