@@ -115,17 +115,10 @@ _REJECTED = (
 # write whose answer was lost), so such a change shows up within this time.
 _LOCALE_TTL = 300.0
 
-# Taken while a method reads a record and sends it back whole, so two such
-# edits from this process can't undo each other.
-_EDIT_LOCK = threading.RLock()
-
 # Taken to check and replace a client's kept locale in one step.
 _LOCALE_LOCK = threading.Lock()
-# Until when an edit that got no answer may still land, by kind (settings,
-# meals, food log, ...). Until then another edit of that kind is refused: it
-# would read a record that may predate the write and send it back whole,
-# undoing it.
-_UNSETTLED: dict[str, float] = {}
+# Taken only to create a client's edit lock and unsettled-write state once.
+_EDIT_STATE_LOCK = threading.Lock()
 
 
 def _query_text(value: Any, name: str) -> str:
@@ -162,6 +155,49 @@ def _amount(value: Any, name: str, *, allow_zero: bool = True) -> float:
     if value < 0 or (value == 0 and not allow_zero):
         raise ValueError(f"{name} must be {'zero or ' if allow_zero else ''}positive")
     return float(value)
+
+
+def _merge_value(old: Any, new: Any, name: str) -> Any:
+    """Check ``new`` against the stored ``old`` value and return what to send."""
+    if isinstance(old, dict):
+        if not isinstance(new, dict):
+            raise ValueError(f"{name} must be a dict")
+        # One level deep: the stored fields not given are kept.
+        return _merge_changes(old, new, name)
+    if isinstance(old, bool):
+        if not isinstance(new, bool):
+            raise ValueError(f"{name} must be True or False")
+    elif isinstance(old, int | float):
+        if new is not None:
+            _amount(new, name)
+    elif isinstance(old, str):
+        if new is not None and not isinstance(new, str):
+            raise ValueError(f"{name} must be a string")
+    elif old is not None and type(new) is not type(old):
+        raise ValueError(f"{name} must be a {type(old).__name__}")
+    elif isinstance(new, dict | list):
+        raise ValueError(f"{name} must be a plain value")
+    return new
+
+
+def _merge_changes(
+    current: dict[str, Any], changes: dict[str, Any], label: str
+) -> dict[str, Any]:
+    """Return ``current`` with ``changes`` applied.
+
+    A field the stored record has must keep its kind of value (a bool stays a
+    bool, a number a finite number, a string a string), and a dict is merged
+    one level deep so its other fields are kept. A field the stored record
+    lacks (Garmin may leave out empty ones) is sent as given.
+    """
+    merged = dict(current)
+    for key, value in changes.items():
+        merged[key] = (
+            _merge_value(current[key], value, f"{label}.{key}")
+            if key in current
+            else value
+        )
+    return merged
 
 
 def _log_ids(value: Any) -> list[str]:
@@ -351,40 +387,6 @@ def _note_if_unsure(e: Exception, what: str, where: str) -> None:
         e.add_note(f"Garmin may have applied {what}: check {where} before retrying.")
 
 
-def _check_settled(kind: str) -> None:
-    """Refuse an edit while an unanswered write of that kind may still land."""
-    left = _UNSETTLED.get(kind, 0.0) - monotonic()
-    if left > 0:
-        raise GarminConnectConnectionError(
-            f"An earlier {kind} write got no answer and may still be saved, so "
-            f"this edit could undo it. Check the {kind} and try again in "
-            f"{math.ceil(left)} s."
-        )
-
-
-def _mark_unsettled(kind: str, e: Exception) -> None:
-    """After a failed write without a definite answer, hold edits of its kind."""
-    if not _rejected(e):
-        _UNSETTLED[kind] = monotonic() + _LOCALE_TTL
-
-
-@contextmanager
-def _sending(what: str, where: str, hold: str | None = None) -> Iterator[None]:
-    """Wrap sending a write: an error without a definite answer gets a note.
-
-    With ``hold``, such an error also holds further edits of that kind (see
-    ``_UNSETTLED``). Only the send is wrapped: once Garmin has answered, the
-    write is settled even if its answer can't be read.
-    """
-    try:
-        yield
-    except Exception as e:
-        _note_if_unsure(e, what, where)
-        if hold is not None:
-            _mark_unsettled(hold, e)
-        raise
-
-
 class NutritionMixin(GarminBase):
     """Nutrition: food search and logging, meals, settings and reference data.
 
@@ -393,6 +395,63 @@ class NutritionMixin(GarminBase):
     send its request, or a region and language it read, under the other.
     The calls check for a login only around their own reads.
     """
+
+    def _edit_state(self) -> tuple[Any, dict[str, float]]:
+        """Return this client's edit lock and its unsettled writes, by kind.
+
+        The lock is taken while a method reads a record and sends it back
+        whole, so two such edits on this client can't undo each other. The
+        dict holds until when an edit that got no answer may still land (by
+        kind: settings, meals, food log, ...); until then another edit of
+        that kind is refused, because it would read a record that may predate
+        the write and send it back whole, undoing it. Both belong to one
+        client, so another account's edits are never held or blocked.
+        """
+        state = self.__dict__.get("_nutrition_edit_state")
+        if state is None:
+            with _EDIT_STATE_LOCK:
+                state = self.__dict__.get("_nutrition_edit_state")
+                if state is None:
+                    state = (threading.RLock(), {})
+                    self.__dict__["_nutrition_edit_state"] = state
+        return state
+
+    def _edit_lock(self) -> Any:
+        """Return this client's lock for read-then-write edits."""
+        return self._edit_state()[0]
+
+    def _check_settled(self, kind: str) -> None:
+        """Refuse an edit while an unanswered write of that kind may still land."""
+        left = self._edit_state()[1].get(kind, 0.0) - monotonic()
+        if left > 0:
+            raise GarminConnectConnectionError(
+                f"An earlier {kind} write got no answer and may still be saved, "
+                f"so this edit could undo it. Check the {kind} and try again in "
+                f"{math.ceil(left)} s."
+            )
+
+    def _mark_unsettled(self, kind: str, e: Exception) -> None:
+        """After a failed write without a definite answer, hold edits of its kind."""
+        if not _rejected(e):
+            self._edit_state()[1][kind] = monotonic() + _LOCALE_TTL
+
+    @contextmanager
+    def _sending(
+        self, what: str, where: str, hold: str | None = None
+    ) -> Iterator[None]:
+        """Wrap sending a write: an error without a definite answer gets a note.
+
+        With ``hold``, such an error also holds further edits of that kind
+        (see :meth:`_edit_state`). Only the send is wrapped: once Garmin has
+        answered, the write is settled even if its answer can't be read.
+        """
+        try:
+            yield
+        except Exception as e:
+            _note_if_unsure(e, what, where)
+            if hold is not None:
+                self._mark_unsettled(hold, e)
+            raise
 
     def _meal_time(self, meal_time: str | time | None) -> str:
         """Return ``HH:MM:SS``; the default is the current time in the profile's timezone."""
@@ -441,7 +500,7 @@ class NutritionMixin(GarminBase):
         error says the write may be saved and to check ``where`` first. With
         ``hold``, only a send without a definite answer holds later edits.
         """
-        with _sending(what, where, hold):
+        with self._sending(what, where, hold):
             resp = self.client.put("connectapi", url, json=body)
         return self._accepted(resp, what, where)
 
@@ -857,8 +916,8 @@ class NutritionMixin(GarminBase):
         # Held until the write, so another edit from this process can't change
         # the entry in between and have its change undone. A write that got no
         # answer may still land later, so it holds the next edit for a while.
-        with _EDIT_LOCK:
-            _check_settled("food log")
+        with self._edit_lock():
+            self._check_settled("food log")
             (old,) = self._food_log_items(cdate, [log_id])
             meta = old.get("foodMetaData") or {}
             if not meta.get("foodId"):
@@ -895,13 +954,20 @@ class NutritionMixin(GarminBase):
 
         DELETE /nutrition-service/food/logs/{date} with ``{"logIds": [...]}``,
         as the web app sends it. ``log_ids`` are the ``logId`` values from
-        :meth:`get_nutrition_daily_food_log`.
+        :meth:`get_nutrition_daily_food_log`; the day's log is read first, and
+        ``ValueError`` is raised (and nothing deleted) if one isn't on it.
         """
         cdate = _validate_date_format(cdate, "cdate")
-        body = {"logIds": _log_ids(log_ids)}
+        ids = _log_ids(log_ids)
         url = f"{self.garmin_connect_nutrition_daily_food_logs}/{cdate}"
-        logger.debug("Deleting %d logged food(s) on %s", len(body["logIds"]), cdate)
-        return self._json_or_none(self.client.delete("connectapi", url, json=body))
+        with self._edit_lock():
+            self._check_settled("food log")
+            # Refuses ids that aren't on that day's log before deleting any.
+            self._food_log_items(cdate, ids)
+            logger.debug("Deleting %d logged food(s) on %s", len(ids), cdate)
+            with self._sending(f"the food log delete on {cdate}", "the day's log"):
+                resp = self.client.delete("connectapi", url, json={"logIds": ids})
+        return self._json_or_none(resp)
 
     def quick_add_food(
         self,
@@ -931,6 +997,8 @@ class NutritionMixin(GarminBase):
             key: None if value is None else _amount(value, key)
             for key, value in (("carbs", carbs), ("protein", protein), ("fat", fat))
         }
+        if calories == 0 and not any(macros.values()):
+            raise ValueError("a quick add needs calories or at least one macro")
         item: dict[str, Any] = {
             "name": (name.strip() or None) if name is not None else None,
             "logId": None,
@@ -962,9 +1030,14 @@ class NutritionMixin(GarminBase):
         target_meal_time: str | time | None,
     ) -> Any:
         ids = _log_ids(log_ids)
+        # Checked before anything is read.
+        if target_meal_id is not None:
+            target_meal_id = _coerce_positive_id(target_meal_id, "target_meal_id")
+        if target_meal_time is not None:
+            target_meal_time = self._meal_time(target_meal_time)
         # Held to the end, so a food log update can't read an entry before
         # the copy or move and write it back after.
-        with _EDIT_LOCK:
+        with self._edit_lock():
             return self._bulk_food_logs_locked(
                 action, from_date, to_dates, ids, target_meal_id, target_meal_time
             )
@@ -980,7 +1053,7 @@ class NutritionMixin(GarminBase):
     ) -> Any:
         # An update that got no answer may still land; a copy or move made
         # from the entries read now would then carry their old meal.
-        _check_settled("food log")
+        self._check_settled("food log")
         old = self._food_log_items(from_date, ids)
         meal_time = (
             None if target_meal_time is None else self._meal_time(target_meal_time)
@@ -1032,7 +1105,7 @@ class NutritionMixin(GarminBase):
                 rejected = _rejected(e)
                 if action == "MOVE":
                     # A late move changes the entries an update would read.
-                    _mark_unsettled("food log", e)
+                    self._mark_unsettled("food log", e)
                 later = [i["logId"] for _, rest in pending[n + 1 :] for i in rest]
                 parts = [f"applied: {done}"] if done else []
                 parts.append(
@@ -1120,6 +1193,10 @@ class NutritionMixin(GarminBase):
         """
         from_date = _validate_date_format(from_date, "from_date")
         to_date = _validate_date_format(to_date, "to_date")
+        if to_date == from_date and target_meal_id is None and target_meal_time is None:
+            raise ValueError(
+                "a move to the same day needs target_meal_id or target_meal_time"
+            )
         return self._bulk_food_logs(
             "MOVE", from_date, [to_date], log_ids, target_meal_id, target_meal_time
         )
@@ -1187,18 +1264,20 @@ class NutritionMixin(GarminBase):
                 raise ValueError(f"meal id {meal_key} is given more than once")
             if not isinstance(value, dict) or not value:
                 raise ValueError("each meal change must be a non-empty dict")
-            for time_key in ("startTime", "endTime"):
-                if time_key in value and value[time_key] is None:
-                    raise ValueError(f"{time_key} must be 'HH:MM' or 'HH:MM:SS'")
             fields = dict(value)
+            for time_key in ("startTime", "endTime"):
+                if time_key in fields:
+                    if fields[time_key] is None:
+                        raise ValueError(f"{time_key} must be 'HH:MM' or 'HH:MM:SS'")
+                    fields[time_key] = self._meal_time(fields[time_key])
             given_id = fields.pop("mealId", meal_key)
             if type(given_id) is not int or given_id != meal_key:
                 raise ValueError("mealId cannot be changed")
             if not fields:
                 raise ValueError("each meal change must change a field")
             wanted[meal_key] = fields
-        with _EDIT_LOCK:
-            _check_settled("meals")
+        with self._edit_lock():
+            self._check_settled("meals")
             current = self.connectapi(
                 f"{self.garmin_connect_nutrition_daily_meals}/{cdate}"
             )
@@ -1210,14 +1289,20 @@ class NutritionMixin(GarminBase):
                 )
             meals = []
             for old in current["meals"]:
-                meal = dict(old)
-                fields = wanted.pop(int(meal.get("mealId") or 0), None)
-                if fields is not None:
-                    for key in ("startTime", "endTime"):
-                        if key in fields:
-                            fields[key] = self._meal_time(fields[key])
-                    meal.update(fields)
-                meals.append(meal)
+                if not isinstance(old, dict):
+                    meals.append(old)  # sent back as read
+                    continue
+                try:
+                    stored_id = _coerce_positive_id(old.get("mealId"), "mealId")
+                except ValueError:
+                    meals.append(old)  # not a meal this call can match
+                    continue
+                fields = wanted.pop(stored_id, None)
+                meals.append(
+                    old
+                    if fields is None
+                    else _merge_changes(old, fields, f"meal {stored_id}")
+                )
             if wanted:
                 raise ValueError(f"no meal with id(s) {sorted(wanted)} on {cdate}")
             body = {
@@ -1266,8 +1351,8 @@ class NutritionMixin(GarminBase):
                 "micronutrientsSettings can't be changed here: Garmin rejects "
                 "the block when it is sent back"
             )
-        with _EDIT_LOCK:
-            _check_settled("settings")
+        with self._edit_lock():
+            self._check_settled("settings")
             url = f"{self.garmin_connect_nutrition_daily_settings}/{cdate}"
             current = self.connectapi(url)
             if not isinstance(current, dict) or not current:
@@ -1275,7 +1360,7 @@ class NutritionMixin(GarminBase):
             # Garmin rejects its own micronutrientsSettings block when it is sent
             # back unchanged, and leaving it out keeps it as it is.
             current.pop("micronutrientsSettings", None)
-            body = {**current, **changes}
+            body = _merge_changes(current, changes, "settings")
             what, where = f"the settings from {cdate}", f"the settings for {cdate}"
             logger.debug("Updating nutrition settings from %s", cdate)
             try:
@@ -1291,7 +1376,7 @@ class NutritionMixin(GarminBase):
                 # for a while.
                 if not _rejected(e):
                     self._nutrition_uncached_until = monotonic() + _LOCALE_TTL
-                _mark_unsettled("settings", e)
+                self._mark_unsettled("settings", e)
                 _note_if_unsure(e, what, where)
                 raise
             finally:
