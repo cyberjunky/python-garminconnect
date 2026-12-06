@@ -194,6 +194,21 @@ menu_categories = {
             "6": {"desc": "User profile base", "key": "get_user_profile_base"},
             "7": {"desc": "Privacy settings", "key": "get_privacy_settings"},
             "8": {"desc": "Account usage indicators", "key": "get_usage_indicators"},
+            "9": {"desc": "Consent record for a feature", "key": "get_consent_feature"},
+            "a": {"desc": "Upload consent record", "key": "get_upload_consent"},
+            "b": {
+                "desc": "Has upload consent been granted",
+                "key": "has_upload_consent",
+            },
+            "c": {"desc": "Upload consent text", "key": "get_consent_text"},
+            "d": {
+                "desc": "Grant upload consent (interactive)",
+                "key": "grant_upload_consent",
+            },
+            "e": {
+                "desc": "Decline upload consent, keep data (interactive)",
+                "key": "decline_upload_consent",
+            },
         },
     },
     "2": {
@@ -266,6 +281,35 @@ menu_categories = {
                 "desc": "Change sleep start and end of a night (interactive)",
                 "key": "set_sleep_window",
             },
+            "m": {"desc": "Health Status for today", "key": "get_health_status"},
+            "n": {
+                "desc": "Health Status, last 30 days",
+                "key": "get_health_status_range",
+            },
+            "o": {
+                "desc": "Body Battery message for today",
+                "key": "get_body_battery_message",
+            },
+            "p": {
+                "desc": "Stress levels logged by hand, last 30 days",
+                "key": "get_manual_stress_levels",
+            },
+            "r": {
+                "desc": "Blood pressure categories",
+                "key": "get_blood_pressure_categories",
+            },
+            "w": {"desc": "Set a sleep note (interactive)", "key": "set_sleep_note"},
+            "x": {
+                "desc": "Delete a sleep note (interactive)",
+                "key": "delete_sleep_note",
+            },
+            "y": {
+                "desc": "Add a night of sleep to a day without one (interactive)",
+                "key": "create_sleep_window",
+            },
+            "z": {"desc": "Add a nap today (interactive)", "key": "add_nap"},
+            "A": {"desc": "Move a nap (interactive)", "key": "set_nap_window"},
+            "B": {"desc": "Delete a nap (interactive)", "key": "delete_nap"},
         },
     },
     "3": {
@@ -502,6 +546,22 @@ menu_categories = {
                 "key": "get_available_metrics",
             },
             "t": {"desc": "One-rep-max estimates (strength)", "key": "get_one_rep_max"},
+            "u": {
+                "desc": "Earliest and latest stamina curve, last 30 days",
+                "key": "get_stamina_curve_change",
+            },
+            "v": {
+                "desc": "Strength totals per exercise and day, last 30 days",
+                "key": "get_exercise_stats",
+            },
+            "w": {
+                "desc": "Daily sleep scores, last 30 days",
+                "key": "get_sleep_scores_daily",
+            },
+            "x": {
+                "desc": "Weekly sleep scores, last 12 weeks",
+                "key": "get_sleep_scores_weekly",
+            },
         },
     },
     "5": {
@@ -719,6 +779,10 @@ menu_categories = {
             "n": {
                 "desc": "Set a daily goal: intensity minutes, floors, hydration (interactive)",
                 "key": "set_daily_goal",
+            },
+            "o": {
+                "desc": "Pushes goal (device vs user, wheelchair mode)",
+                "key": "get_pushes_goal",
             },
         },
     },
@@ -1045,6 +1109,30 @@ menu_categories = {
             "c": {
                 "desc": "Convert latest activity to a course (not saved)",
                 "key": "convert_activity_to_course",
+            },
+            "d": {
+                "desc": "Full-resolution track of latest activity",
+                "key": "get_activity_polyline_full_resolution",
+            },
+            "e": {
+                "desc": "Time in each bike gear, latest activity",
+                "key": "get_activity_time_in_gear",
+            },
+            "f": {
+                "desc": "Time in stamina zones by speed, latest activity",
+                "key": "get_activity_stamina_time_in_zones",
+            },
+            "g": {
+                "desc": "Connect IQ data fields of latest activity",
+                "key": "get_activity_connect_iq_fields",
+            },
+            "h": {
+                "desc": "Workouts linked to latest activity",
+                "key": "get_activity_workouts",
+            },
+            "i": {
+                "desc": "Activity type for FIT sport 1, sub-sport 0",
+                "key": "get_activity_type_for_fit_sport",
             },
         },
     },
@@ -6009,6 +6097,119 @@ def set_daily_goal_data(api: Garmin) -> None:
         print(f"❌ Error setting goal: {e}")
 
 
+def set_sleep_note_entry(api: Garmin) -> None:
+    """Set the note on a day's sleep after a y/N confirmation."""
+    try:
+        cdate = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        note = input("Sleep note: ").strip()
+        if input(f"Set the sleep note on {cdate}? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.set_sleep_note,
+            cdate,
+            note,
+            method_name="set_sleep_note",
+            api_call_desc=f"api.set_sleep_note('{cdate}', {note!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error setting sleep note: {e}")
+
+
+def delete_sleep_note_entry(api: Garmin) -> None:
+    """Remove the note from a day's sleep after a y/N confirmation."""
+    try:
+        cdate = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        if input(f"Delete the sleep note on {cdate}? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.delete_sleep_note,
+            cdate,
+            method_name="delete_sleep_note",
+            api_call_desc=f"api.delete_sleep_note('{cdate}')",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting sleep note: {e}")
+
+
+def _parse_local_time(
+    value: str, tz: datetime.tzinfo, day: str | None = None
+) -> datetime.datetime | None:
+    """Parse ``YYYY-MM-DD HH:MM[+HH:MM]`` (or ``HH:MM`` on ``day``) into an aware time.
+
+    A time without an offset is read in ``tz``. Prints why and returns None
+    for text that is not a time, or a wall time that does not exist or
+    occurs twice around a DST change.
+    """
+    if day and len(value) <= 5:
+        value = f"{day} {value}"
+    try:
+        parsed = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        print(f"❌ Not a date and time: {value}")
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=tz)
+        # A wall time skipped when clocks go forward has no instant.
+        round_trip = parsed.astimezone(datetime.UTC).astimezone(tz)
+        if round_trip.replace(tzinfo=None) != parsed.replace(tzinfo=None):
+            print(f"❌ {value} does not exist in {tz} (clocks skip it)")
+            return None
+        # In the hour repeated when clocks go back, the wall time
+        # alone does not say which of the two instants is meant.
+        if parsed.utcoffset() != parsed.replace(fold=1).utcoffset():
+            print(
+                f"❌ {value} occurs twice in {tz}; add the UTC offset, "
+                "e.g. 2026-11-01 01:30-04:00"
+            )
+            return None
+    return parsed
+
+
+def _recorded_sleep_window(
+    dto: dict, cdate: str, profile_tz: datetime.tzinfo | None
+) -> dict[str, datetime.datetime]:
+    """Return a night's start and end, shown in the offset it was recorded in.
+
+    Garmin's local timestamps give the offset (local - GMT), so a night slept
+    while travelling keeps its wake-up day. Some accounts get that offset
+    doubled, so half of it, then the profile's timezone, are tried too; the
+    first real UTC offset that puts the wake-up on ``cdate`` is used. The
+    instants are never changed, only how they are shown.
+    """
+    gmt = {side: dto.get(f"sleep{side}TimestampGMT") for side in ("Start", "End")}
+    if not all(isinstance(ms, int | float) and ms for ms in gmt.values()):
+        return {}
+    local = {side: dto.get(f"sleep{side}TimestampLocal") for side in ("Start", "End")}
+
+    def zone(side: str, divisor: int) -> datetime.tzinfo | None:
+        ms = local[side]
+        if not isinstance(ms, int | float):
+            return None
+        offset = datetime.timedelta(milliseconds=(ms - gmt[side]) / divisor)
+        if abs(offset) > datetime.timedelta(hours=14):
+            return None
+        return datetime.timezone(offset)
+
+    candidates = [
+        {side: zone(side, 1) for side in gmt},
+        {side: zone(side, 2) for side in gmt},
+        dict.fromkeys(gmt, profile_tz),
+    ]
+    window: dict[str, datetime.datetime] = {}
+    for zones in candidates:
+        if None in zones.values() and zones is not candidates[-1]:
+            continue
+        window = {
+            side: datetime.datetime.fromtimestamp(gmt[side] / 1000, zones[side])
+            for side in gmt
+        }
+        if window["End"].date().isoformat() == cdate:
+            break
+    return window
+
+
 def set_sleep_window_data(api: Garmin) -> None:
     """Change when a night's sleep started and ended."""
     try:
@@ -6016,17 +6217,12 @@ def set_sleep_window_data(api: Garmin) -> None:
         cdate = cdate.strip() or _today()
         dto = (api.get_daily_sleep(cdate) or {}).get("dailySleepDTO") or {}
         tz = api.now().tzinfo
-        current = {}
-        for side in ("Start", "End"):
-            ms = dto.get(f"sleep{side}TimestampGMT")
-            if ms:
-                current[side] = datetime.datetime.fromtimestamp(ms / 1000, tz)
+        current = _recorded_sleep_window(dto, cdate, tz)
         if len(current) < 2:
             print(f"❌ No sleep recorded for {cdate}")
             return
-        print(
-            f"Times are in {tz}. Current window: {current['Start']} - {current['End']}"
-        )
+        print(f"Current window: {current['Start']} - {current['End']}")
+        print(f"New times without an offset are read in {tz}.")
         new = {}
         for side in ("Start", "End"):
             value = input(
@@ -6035,22 +6231,9 @@ def set_sleep_window_data(api: Garmin) -> None:
             if not value:
                 new[side] = current[side]
                 continue
-            parsed = datetime.datetime.fromisoformat(value)
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=tz)
-                # A wall time skipped when clocks go forward has no instant.
-                round_trip = parsed.astimezone(datetime.UTC).astimezone(tz)
-                if round_trip.replace(tzinfo=None) != parsed.replace(tzinfo=None):
-                    print(f"❌ {value} does not exist in {tz} (clocks skip it)")
-                    return
-                # In the hour repeated when clocks go back, the wall time
-                # alone does not say which of the two instants is meant.
-                if parsed.utcoffset() != parsed.replace(fold=1).utcoffset():
-                    print(
-                        f"❌ {value} occurs twice in {tz}; add the UTC offset, "
-                        "e.g. 2026-11-01 01:30-04:00"
-                    )
-                    return
+            parsed = _parse_local_time(value, tz)
+            if parsed is None:
+                return
             new[side] = parsed
         # Compare instants: wall-time comparison ignores fold in a repeated hour.
         if all(
@@ -6071,6 +6254,146 @@ def set_sleep_window_data(api: Garmin) -> None:
         )
     except Exception as e:
         print(f"❌ Error changing sleep window: {e}")
+
+
+def create_sleep_window_entry(api: Garmin) -> None:
+    """Add a night of sleep to a day that has none, after a y/N confirmation."""
+    try:
+        cdate = input(f"Sleep date, the day you woke up (default {_today()}): ")
+        cdate = cdate.strip() or _today()
+        tz = api.now().tzinfo
+        print(f"Times are in {tz}.")
+        times = []
+        for label in ("Bed time", "Wake time"):
+            value = input(f"{label} (YYYY-MM-DD HH:MM[+HH:MM]): ").strip()
+            parsed = _parse_local_time(value, tz) if value else None
+            if parsed is None:
+                print("❌ Cancelled")
+                return
+            times.append(parsed)
+        start, end = times
+        answer = input(f"Add sleep {start} - {end} to {cdate}? (y/N): ")
+        if answer.strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.create_sleep_window,
+            cdate,
+            start,
+            end,
+            method_name="create_sleep_window",
+            api_call_desc=f"api.create_sleep_window('{cdate}', {start!r}, {end!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error adding sleep: {e}")
+
+
+def _ask_nap_times(api: Garmin, day: str) -> tuple | None:
+    """Ask for a nap's start and end (HH:MM on ``day``, or a full time)."""
+    tz = api.now().tzinfo
+    print(f"Times are in {tz}; HH:MM means {day}.")
+    times = []
+    for label in ("Nap start", "Nap end"):
+        value = input(f"{label} (HH:MM): ").strip()
+        parsed = _parse_local_time(value, tz, day) if value else None
+        if parsed is None:
+            return None
+        times.append(parsed)
+    return tuple(times)
+
+
+def _pick_nap(api: Garmin, day: str) -> dict | None:
+    """List the naps on ``day`` and return the one the user picks."""
+    naps = api.get_naps(day) or []
+    if not naps:
+        print(f"ℹ️ No naps on {day}")
+        return None
+    for i, nap in enumerate(naps, 1):
+        print(
+            f"  {i}. {nap.get('napStartTimestampGMT')} - "
+            f"{nap.get('napEndTimestampGMT')} GMT"
+        )
+    choice = input("Nap number (Enter to cancel): ").strip()
+    if not choice.isdigit() or not 1 <= int(choice) <= len(naps):
+        print("❌ Cancelled")
+        return None
+    return naps[int(choice) - 1]
+
+
+def add_nap_entry(api: Garmin) -> None:
+    """Add a nap ending today, after a y/N confirmation."""
+    try:
+        times = _ask_nap_times(api, _today())
+        if times is None:
+            print("❌ Cancelled")
+            return
+        start, end = times
+        if input(f"Add a nap {start} - {end}? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.add_nap,
+            start,
+            end,
+            method_name="add_nap",
+            api_call_desc=f"api.add_nap({start!r}, {end!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error adding nap: {e}")
+
+
+def set_nap_window_entry(api: Garmin) -> None:
+    """Move one of a day's naps, after a y/N confirmation."""
+    try:
+        day = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        nap = _pick_nap(api, day)
+        if nap is None:
+            return
+        times = _ask_nap_times(api, day)
+        if times is None:
+            print("❌ Cancelled")
+            return
+        start, end = times
+        current = nap["napStartTimestampGMT"]
+        answer = input(f"Move the nap to {start} - {end}? (y/N): ")
+        if answer.strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.set_nap_window,
+            day,
+            current,
+            start,
+            end,
+            method_name="set_nap_window",
+            api_call_desc=(
+                f"api.set_nap_window('{day}', {current!r}, {start!r}, {end!r})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error moving nap: {e}")
+
+
+def delete_nap_entry(api: Garmin) -> None:
+    """Delete one of a day's naps, after a y/N confirmation."""
+    try:
+        day = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        nap = _pick_nap(api, day)
+        if nap is None:
+            return
+        start = nap["napStartTimestampGMT"]
+        if input(f"Delete the nap at {start} GMT? (y/N): ").strip().lower() != "y":
+            print("❌ Cancelled")
+            return
+        call_and_display(
+            api.delete_nap,
+            day,
+            start,
+            method_name="delete_nap",
+            api_call_desc=f"api.delete_nap('{day}', {start!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting nap: {e}")
 
 
 def calendar_note_data(api: Garmin) -> None:
@@ -6165,6 +6488,37 @@ def set_primary_activity_tracker_data(api: Garmin) -> None:
         )
     except Exception as e:
         print(f"❌ Error setting primary wearable: {e}")
+
+
+def upload_consent_data(api: Garmin, grant: bool) -> None:
+    """Grant or decline upload consent after showing the current state."""
+    method = "grant_upload_consent" if grant else "decline_upload_consent"
+    try:
+        record = api.get_upload_consent()
+        print(f"Upload consent is now: {record.get('userOption')}")
+        if grant:
+            print(
+                "Granting cannot be undone here: declining is refused once "
+                "consent is granted, and withdrawing it in Garmin Connect "
+                "deletes the account's data."
+            )
+        else:
+            print(
+                "Declining sends the web app's 'Do Not Agree': no data is "
+                "deleted, but uploads may be refused until consent is granted. "
+                "Garmin refuses it (406) once consent has been granted."
+            )
+        action = "Grant" if grant else "Decline"
+        if input(f"{action} upload consent? (y/N): ").strip().lower() != "y":
+            print("Cancelled")
+            return
+        call_and_display(
+            getattr(api, method),
+            method_name=method,
+            api_call_desc=f"api.{method}()",
+        )
+    except Exception as e:
+        print(f"❌ Error changing upload consent: {e}")
 
 
 def update_activity_name_data(api: Garmin) -> None:
@@ -6836,6 +7190,12 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "set_steps_goal": lambda: set_steps_goal_data(api),
             "set_daily_goal": lambda: set_daily_goal_data(api),
             "set_sleep_window": lambda: set_sleep_window_data(api),
+            "set_sleep_note": lambda: set_sleep_note_entry(api),
+            "delete_sleep_note": lambda: delete_sleep_note_entry(api),
+            "create_sleep_window": lambda: create_sleep_window_entry(api),
+            "add_nap": lambda: add_nap_entry(api),
+            "set_nap_window": lambda: set_nap_window_entry(api),
+            "delete_nap": lambda: delete_nap_entry(api),
             "calendar_note": lambda: calendar_note_data(api),
             "update_blood_pressure": lambda: update_blood_pressure_note_data(api),
             "set_primary_training_device": lambda: set_primary_training_device_data(
@@ -6892,6 +7252,9 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 api, "get_available_metrics", lambda: (_month_ago(), _today())
             ),
             "get_one_rep_max": _web(api, "get_one_rep_max"),
+            "get_exercise_stats": _web(
+                api, "get_exercise_stats", lambda: (_month_ago(), _today())
+            ),
             "get_glucose_data": _web(api, "get_glucose_data", lambda: (_today(),)),
             "get_daily_stats": _web(
                 api, "get_daily_stats", lambda: (_week_ago(), _today(), "STEPS")
@@ -6949,6 +7312,12 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "get_sleep_stats_overall": _web(
                 api, "get_sleep_stats_overall", lambda: (_month_ago(), _today())
             ),
+            "get_sleep_scores_daily": _web(
+                api, "get_sleep_scores_daily", lambda: (_month_ago(), _today())
+            ),
+            "get_sleep_scores_weekly": _web(
+                api, "get_sleep_scores_weekly", kwargs_fn=lambda: {"weeks": 12}
+            ),
             "get_health_snapshots_range": _web(
                 api, "get_health_snapshots_range", lambda: (_month_ago(), _today())
             ),
@@ -6963,6 +7332,19 @@ def execute_api_call(api: Garmin, key: str) -> None:
             ),
             "get_weekly_weight": _web(api, "get_weekly_weight"),
             "get_blood_pressure_day": _web(api, "get_blood_pressure_day"),
+            "get_blood_pressure_categories": _web(api, "get_blood_pressure_categories"),
+            "get_health_status": _web(api, "get_health_status"),
+            "get_health_status_range": _web(
+                api, "get_health_status_range", lambda: (_month_ago(), _today())
+            ),
+            "get_body_battery_message": _web(api, "get_body_battery_message"),
+            "get_manual_stress_levels": _web(
+                api, "get_manual_stress_levels", lambda: (_month_ago(), _today())
+            ),
+            "get_stamina_curve_change": _web(
+                api, "get_stamina_curve_change", lambda: (_month_ago(), _today())
+            ),
+            "get_pushes_goal": _web(api, "get_pushes_goal"),
             "get_ecg_daily": _web(
                 api, "get_ecg_daily", lambda: (_month_ago(), _today())
             ),
@@ -7008,6 +7390,18 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "get_personal_information": _web(api, "get_personal_information"),
             "get_user_profile_base": _web(api, "get_user_profile_base"),
             "get_privacy_settings": _web(api, "get_privacy_settings"),
+            "get_consent_feature": _web(
+                api,
+                "get_consent_feature",
+                lambda: (
+                    input("Feature type (default: UPLOAD): ").strip() or "UPLOAD",
+                ),
+            ),
+            "get_upload_consent": _web(api, "get_upload_consent"),
+            "has_upload_consent": _web(api, "has_upload_consent"),
+            "get_consent_text": _web(api, "get_consent_text"),
+            "grant_upload_consent": lambda: upload_consent_data(api, grant=True),
+            "decline_upload_consent": lambda: upload_consent_data(api, grant=False),
             "get_jetlag_status": _web(api, "get_jetlag_status"),
             "get_gear_list": _web(api, "get_gear_list"),
             "get_gear_types": _web(api, "get_gear_types"),
@@ -7047,6 +7441,30 @@ def execute_api_call(api: Garmin, key: str) -> None:
             ),
             "get_activity_segments": _web(
                 api, "get_activity_segments", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_polyline_full_resolution": _web(
+                api,
+                "get_activity_polyline_full_resolution",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_activity_time_in_gear": _web(
+                api, "get_activity_time_in_gear", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_stamina_time_in_zones": _web(
+                api,
+                "get_activity_stamina_time_in_zones",
+                lambda: (_latest_activity_id(api), "speed"),
+            ),
+            "get_activity_connect_iq_fields": _web(
+                api,
+                "get_activity_connect_iq_fields",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_activity_workouts": _web(
+                api, "get_activity_workouts", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_type_for_fit_sport": _web(
+                api, "get_activity_type_for_fit_sport", lambda: (1, 0)
             ),
             "get_personal_records_for_activity": _web(
                 api,

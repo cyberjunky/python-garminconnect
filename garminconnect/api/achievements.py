@@ -255,6 +255,17 @@ class AchievementsMixin(GarminBase):
         logger.debug("Requesting steps goal")
         return self.connectapi(url)
 
+    def get_pushes_goal(self, cdate: str | None = None) -> dict[str, Any]:
+        """Return the effective wheelchair pushes goal for a day (device vs. user goal).
+
+        GET /wellness-service/wellness/wellness-goals/consolidated/pushes/{date},
+        the pushes counterpart of :meth:`get_steps_goal` for wheelchair mode.
+        """
+        cdate = self._date_or_today(cdate)
+        url = f"{self.garmin_connect_wellness_url}/wellness-goals/consolidated/pushes/{cdate}"
+        logger.debug("Requesting pushes goal")
+        return self.connectapi(url)
+
     def get_effective_goals(self, cdate: str | None = None) -> list[dict[str, Any]]:
         """Return the daily goals in effect on a day (intensity minutes, floors, hydration, ...).
 
