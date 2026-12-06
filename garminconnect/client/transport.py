@@ -8,7 +8,9 @@ from urllib.parse import unquote
 from ..exceptions import (
     GarminConnectAuthenticationError,
     GarminConnectConnectionError,
+    GarminConnectConsentRequiredError,
     GarminConnectNotFoundError,
+    _consent_reason_code,
 )
 from ._base import _ClientState
 from .constants import (
@@ -271,8 +273,18 @@ class ApiTransportMixin(_ClientState):
             _LOGGER.debug("API error response: status=%s", resp.status_code)
             # A 404 is a missing resource, not a connectivity failure.
             error: GarminConnectConnectionError
+            reason_code = (
+                _consent_reason_code(resp) if resp.status_code == 412 else None
+            )
             if resp.status_code == 404:
                 error = GarminConnectNotFoundError(error_msg)
+            elif reason_code is not None:
+                # Garmin answers 412 with a reason code when the account has
+                # not granted upload consent: 1 = declined, 2 = never answered.
+                # A 412 without one is some other precondition.
+                consent_error = GarminConnectConsentRequiredError(error_msg)
+                consent_error.reason_code = reason_code
+                error = consent_error
             else:
                 error = GarminConnectConnectionError(error_msg)
             error.response = resp
