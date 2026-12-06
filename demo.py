@@ -346,6 +346,10 @@ menu_categories = {
                 "desc": "Turn lifestyle auto-logging on or off (interactive)",
                 "key": "set_lifestyle_auto_logging",
             },
+            "H": {
+                "desc": "Lifestyle logging completion per day from '{month_start}' to '{today}'",
+                "key": "get_lifestyle_logging_stats",
+            },
         },
     },
     "3": {
@@ -5541,7 +5545,7 @@ def log_lifestyle_behavior_entry(api: Garmin) -> None:
             print(
                 f"⚠️ '{behavior.get('name')}' is not tracked on {day}: the log is "
                 "saved but won't show in the daily lifestyle data until you "
-                "track it (option n)"
+                "track it (option t)"
             )
         logged = input("Logged as yes? (Y/n): ").strip().lower() != "n"
         amount = None
@@ -7443,6 +7447,9 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "create_lifestyle_behaviors": lambda: create_lifestyle_behavior_entry(api),
             "update_lifestyle_behavior": lambda: update_lifestyle_behavior_entry(api),
             "delete_lifestyle_behaviors": lambda: delete_lifestyle_behavior_entry(api),
+            "get_lifestyle_logging_stats": _web(
+                api, "get_lifestyle_logging_stats", lambda: (_month_ago(), _today())
+            ),
             "get_lifestyle_auto_logging": lambda: call_and_display(
                 api.get_lifestyle_auto_logging,
                 method_name="get_lifestyle_auto_logging",

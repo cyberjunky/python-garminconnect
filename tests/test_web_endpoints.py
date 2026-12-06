@@ -1550,6 +1550,36 @@ def test_lifestyle_reads(api):
         g.get_lifestyle_behaviors("16-10-2026")
 
 
+def test_lifestyle_logging_stats(api):
+    g, rec = api
+    rec.result = {"completionStats": []}
+    assert g.get_lifestyle_logging_stats("2026-09-15", "2026-10-16") == {
+        "completionStats": []
+    }
+    assert _last(rec)[1] == (
+        "/lifestylelogging-service/behaviours/stats/2026-09-15/2026-10-16"
+    )
+    g.get_lifestyle_logging_stats("2026-10-16", "2026-10-16")
+    assert _last(rec)[1].endswith("/stats/2026-10-16/2026-10-16")
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-09-14", "2026-10-16"),
+        ("2026-10-16", "2026-10-15"),
+        ("16-10-2026", "2026-10-16"),
+        ("2026-10-01", "../x"),
+        ("2026-10-01", None),
+    ],
+)
+def test_lifestyle_logging_stats_rejects_bad_ranges(api, start, end):
+    g, rec = api
+    with pytest.raises(ValueError):
+        g.get_lifestyle_logging_stats(start, end)
+    assert rec.calls == []
+
+
 def test_set_tracked_lifestyle_behaviors(writer, monkeypatch):
     g, calls = writer
     g.set_tracked_lifestyle_behaviors([3, "7", 3])
@@ -1779,3 +1809,22 @@ def test_set_lifestyle_auto_logging(writer):
     with pytest.raises(ValueError):
         g.set_lifestyle_auto_logging("true")
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("stored_flag", [None, "false"])
+def test_update_lifestyle_behavior_sends_a_stored_sleep_flag_back_as_read(
+    writer, monkeypatch, stored_flag
+):
+    g, calls = writer
+    stored = [{**b, "sleepRelated": stored_flag} for b in _BEHAVIORS]
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: stored)
+    g.update_lifestyle_behavior(101, name="Yoga")
+    assert calls[-1][2]["json"]["sleepRelated"] == stored_flag
+
+
+@pytest.mark.parametrize("bad", [[], {}, 1, None])
+def test_create_lifestyle_behaviors_rejects_a_non_string_measurement_type(writer, bad):
+    g, calls = writer
+    with pytest.raises(ValueError, match="measurement_type"):
+        g.create_lifestyle_behaviors([{"name": "Stretching", "measurement_type": bad}])
+    assert calls == []
