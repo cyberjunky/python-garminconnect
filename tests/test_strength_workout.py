@@ -27,13 +27,13 @@ def test_exercise_step_reps_and_enums():
     assert data["exerciseName"] == "LAT_PULLDOWN"
 
 
-def test_exercise_step_weight_is_grams_kilogram_unit():
-    """weight_kg is stored in grams with a kilogram unit."""
+def test_exercise_step_weight_is_kilograms():
+    """weight_kg is stored directly in kilograms with a kilogram unit."""
     step = create_strength_exercise_step(
         "BENCH_PRESS", step_order=3, reps=10, weight_kg=40
     )
     data = step.model_dump(exclude_none=True, mode="json")
-    assert data["weightValue"] == 40000.0
+    assert data["weightValue"] == 40.0
     assert data["weightUnit"]["unitKey"] == "kilogram"
 
 
@@ -80,7 +80,7 @@ def test_timed_step_weight_matches_rep_step():
     reps = create_strength_exercise_step(
         "CARRY", step_order=3, reps=10, weight_kg=20
     ).model_dump(exclude_none=True, mode="json")
-    assert timed["weightValue"] == reps["weightValue"] == 20000.0
+    assert timed["weightValue"] == reps["weightValue"] == 20.0
     assert timed["weightUnit"] == reps["weightUnit"]
 
 
