@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from time import monotonic
+from types import MappingProxyType
 from typing import Any
 
 from requests.exceptions import InvalidJSONError
@@ -80,11 +81,14 @@ CUSTOM_FOOD_NUTRIENTS = frozenset(
     }
 )
 # Item types that can have a photo, and the name Garmin's upload path uses.
-NUTRITION_IMAGE_TYPES = {
-    "custom_food": "NUTRITION_CUSTOM_FOOD",
-    "custom_meal": "NUTRITION_CUSTOM_MEAL",
-    "recipe": "NUTRITION_RECIPE",
-}
+_NUTRITION_IMAGE_KINDS = MappingProxyType(
+    {
+        "custom_food": "NUTRITION_CUSTOM_FOOD",
+        "custom_meal": "NUTRITION_CUSTOM_MEAL",
+        "recipe": "NUTRITION_RECIPE",
+    }
+)
+VALID_NUTRITION_IMAGE_TYPES = frozenset(_NUTRITION_IMAGE_KINDS)
 VALID_ACTIVITY_LEVELS = frozenset(
     {
         "SEDENTARY",
@@ -116,17 +120,10 @@ _REJECTED = (
 # write whose answer was lost), so such a change shows up within this time.
 _LOCALE_TTL = 300.0
 
-# Taken while a method reads a record and sends it back whole, so two such
-# edits from this process can't undo each other.
-_EDIT_LOCK = threading.RLock()
-
 # Taken to check and replace a client's kept locale in one step.
 _LOCALE_LOCK = threading.Lock()
-# Until when an edit that got no answer may still land, by kind (settings,
-# meals, food log, ...). Until then another edit of that kind is refused: it
-# would read a record that may predate the write and send it back whole,
-# undoing it.
-_UNSETTLED: dict[str, float] = {}
+# Taken only to create a client's edit lock and unsettled-write state once.
+_EDIT_STATE_LOCK = threading.Lock()
 
 
 def _query_text(value: Any, name: str) -> str:
@@ -165,6 +162,49 @@ def _amount(value: Any, name: str, *, allow_zero: bool = True) -> float:
     return float(value)
 
 
+def _merge_value(old: Any, new: Any, name: str) -> Any:
+    """Check ``new`` against the stored ``old`` value and return what to send."""
+    if isinstance(old, dict):
+        if not isinstance(new, dict):
+            raise ValueError(f"{name} must be a dict")
+        # One level deep: the stored fields not given are kept.
+        return _merge_changes(old, new, name)
+    if isinstance(old, bool):
+        if not isinstance(new, bool):
+            raise ValueError(f"{name} must be True or False")
+    elif isinstance(old, int | float):
+        if new is not None:
+            _amount(new, name)
+    elif isinstance(old, str):
+        if new is not None and not isinstance(new, str):
+            raise ValueError(f"{name} must be a string")
+    elif old is not None and type(new) is not type(old):
+        raise ValueError(f"{name} must be a {type(old).__name__}")
+    elif isinstance(new, dict | list):
+        raise ValueError(f"{name} must be a plain value")
+    return new
+
+
+def _merge_changes(
+    current: dict[str, Any], changes: dict[str, Any], label: str
+) -> dict[str, Any]:
+    """Return ``current`` with ``changes`` applied.
+
+    A field the stored record has must keep its kind of value (a bool stays a
+    bool, a number a finite number, a string a string), and a dict is merged
+    one level deep so its other fields are kept. A field the stored record
+    lacks (Garmin may leave out empty ones) is sent as given.
+    """
+    merged = dict(current)
+    for key, value in changes.items():
+        merged[key] = (
+            _merge_value(current[key], value, f"{label}.{key}")
+            if key in current
+            else value
+        )
+    return merged
+
+
 def _log_ids(value: Any) -> list[str]:
     if isinstance(value, str):
         value = [value]
@@ -195,12 +235,17 @@ def _find_logged_items(node: Any, wanted: set[str]) -> dict[str, dict[str, Any]]
     return found
 
 
+# Keys of a food in create_custom_meal() and update_custom_meal().
+_MEAL_FOOD_KEYS = frozenset({"food_id", "serving_id", "servings", "source"})
+
+
 def _name(value: Any, name: str, max_len: int = 100) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > max_len:
+    text = value.strip() if isinstance(value, str) else ""
+    if not text or len(text) > max_len:
         raise ValueError(
             f"{name} must be a non-empty string of at most {max_len} characters"
         )
-    return value.strip()
+    return text
 
 
 def _nutrients(values: dict[str, Any] | None) -> dict[str, float]:
@@ -352,40 +397,6 @@ def _note_if_unsure(e: Exception, what: str, where: str) -> None:
         e.add_note(f"Garmin may have applied {what}: check {where} before retrying.")
 
 
-def _check_settled(kind: str) -> None:
-    """Refuse an edit while an unanswered write of that kind may still land."""
-    left = _UNSETTLED.get(kind, 0.0) - monotonic()
-    if left > 0:
-        raise GarminConnectConnectionError(
-            f"An earlier {kind} write got no answer and may still be saved, so "
-            f"this edit could undo it. Check the {kind} and try again in "
-            f"{math.ceil(left)} s."
-        )
-
-
-def _mark_unsettled(kind: str, e: Exception) -> None:
-    """After a failed write without a definite answer, hold edits of its kind."""
-    if not _rejected(e):
-        _UNSETTLED[kind] = monotonic() + _LOCALE_TTL
-
-
-@contextmanager
-def _sending(what: str, where: str, hold: str | None = None) -> Iterator[None]:
-    """Wrap sending a write: an error without a definite answer gets a note.
-
-    With ``hold``, such an error also holds further edits of that kind (see
-    ``_UNSETTLED``). Only the send is wrapped: once Garmin has answered, the
-    write is settled even if its answer can't be read.
-    """
-    try:
-        yield
-    except Exception as e:
-        _note_if_unsure(e, what, where)
-        if hold is not None:
-            _mark_unsettled(hold, e)
-        raise
-
-
 class NutritionMixin(GarminBase):
     """Nutrition: food search and logging, meals, settings and reference data.
 
@@ -394,6 +405,63 @@ class NutritionMixin(GarminBase):
     send its request, or a region and language it read, under the other.
     The calls check for a login only around their own reads.
     """
+
+    def _edit_state(self) -> tuple[Any, dict[str, float]]:
+        """Return this client's edit lock and its unsettled writes, by kind.
+
+        The lock is taken while a method reads a record and sends it back
+        whole, so two such edits on this client can't undo each other. The
+        dict holds until when an edit that got no answer may still land (by
+        kind: settings, meals, food log, ...); until then another edit of
+        that kind is refused, because it would read a record that may predate
+        the write and send it back whole, undoing it. Both belong to one
+        client, so another account's edits are never held or blocked.
+        """
+        state = self.__dict__.get("_nutrition_edit_state")
+        if state is None:
+            with _EDIT_STATE_LOCK:
+                state = self.__dict__.get("_nutrition_edit_state")
+                if state is None:
+                    state = (threading.RLock(), {})
+                    self.__dict__["_nutrition_edit_state"] = state
+        return state
+
+    def _edit_lock(self) -> Any:
+        """Return this client's lock for read-then-write edits."""
+        return self._edit_state()[0]
+
+    def _check_settled(self, kind: str) -> None:
+        """Refuse an edit while an unanswered write of that kind may still land."""
+        left = self._edit_state()[1].get(kind, 0.0) - monotonic()
+        if left > 0:
+            raise GarminConnectConnectionError(
+                f"An earlier {kind} write got no answer and may still be saved, "
+                f"so this edit could undo it. Check the {kind} and try again in "
+                f"{math.ceil(left)} s."
+            )
+
+    def _mark_unsettled(self, kind: str, e: Exception) -> None:
+        """After a failed write without a definite answer, hold edits of its kind."""
+        if not _rejected(e):
+            self._edit_state()[1][kind] = monotonic() + _LOCALE_TTL
+
+    @contextmanager
+    def _sending(
+        self, what: str, where: str, hold: str | None = None
+    ) -> Iterator[None]:
+        """Wrap sending a write: an error without a definite answer gets a note.
+
+        With ``hold``, such an error also holds further edits of that kind
+        (see :meth:`_edit_state`). Only the send is wrapped: once Garmin has
+        answered, the write is settled even if its answer can't be read.
+        """
+        try:
+            yield
+        except Exception as e:
+            _note_if_unsure(e, what, where)
+            if hold is not None:
+                self._mark_unsettled(hold, e)
+            raise
 
     def _meal_time(self, meal_time: str | time | None) -> str:
         """Return ``HH:MM:SS``; the default is the current time in the profile's timezone."""
@@ -442,7 +510,7 @@ class NutritionMixin(GarminBase):
         error says the write may be saved and to check ``where`` first. With
         ``hold``, only a send without a definite answer holds later edits.
         """
-        with _sending(what, where, hold):
+        with self._sending(what, where, hold):
             resp = self.client.put("connectapi", url, json=body)
         return self._accepted(resp, what, where)
 
@@ -858,8 +926,8 @@ class NutritionMixin(GarminBase):
         # Held until the write, so another edit from this process can't change
         # the entry in between and have its change undone. A write that got no
         # answer may still land later, so it holds the next edit for a while.
-        with _EDIT_LOCK:
-            _check_settled("food log")
+        with self._edit_lock():
+            self._check_settled("food log")
             (old,) = self._food_log_items(cdate, [log_id])
             meta = old.get("foodMetaData") or {}
             if not meta.get("foodId"):
@@ -896,13 +964,20 @@ class NutritionMixin(GarminBase):
 
         DELETE /nutrition-service/food/logs/{date} with ``{"logIds": [...]}``,
         as the web app sends it. ``log_ids`` are the ``logId`` values from
-        :meth:`get_nutrition_daily_food_log`.
+        :meth:`get_nutrition_daily_food_log`; the day's log is read first, and
+        ``ValueError`` is raised (and nothing deleted) if one isn't on it.
         """
         cdate = _validate_date_format(cdate, "cdate")
-        body = {"logIds": _log_ids(log_ids)}
+        ids = _log_ids(log_ids)
         url = f"{self.garmin_connect_nutrition_daily_food_logs}/{cdate}"
-        logger.debug("Deleting %d logged food(s) on %s", len(body["logIds"]), cdate)
-        return self._json_or_none(self.client.delete("connectapi", url, json=body))
+        with self._edit_lock():
+            self._check_settled("food log")
+            # Refuses ids that aren't on that day's log before deleting any.
+            self._food_log_items(cdate, ids)
+            logger.debug("Deleting %d logged food(s) on %s", len(ids), cdate)
+            with self._sending(f"the food log delete on {cdate}", "the day's log"):
+                resp = self.client.delete("connectapi", url, json={"logIds": ids})
+        return self._json_or_none(resp)
 
     def quick_add_food(
         self,
@@ -932,6 +1007,8 @@ class NutritionMixin(GarminBase):
             key: None if value is None else _amount(value, key)
             for key, value in (("carbs", carbs), ("protein", protein), ("fat", fat))
         }
+        if calories == 0 and not any(macros.values()):
+            raise ValueError("a quick add needs calories or at least one macro")
         item: dict[str, Any] = {
             "name": (name.strip() or None) if name is not None else None,
             "logId": None,
@@ -963,9 +1040,14 @@ class NutritionMixin(GarminBase):
         target_meal_time: str | time | None,
     ) -> Any:
         ids = _log_ids(log_ids)
+        # Checked before anything is read.
+        if target_meal_id is not None:
+            target_meal_id = _coerce_positive_id(target_meal_id, "target_meal_id")
+        if target_meal_time is not None:
+            target_meal_time = self._meal_time(target_meal_time)
         # Held to the end, so a food log update can't read an entry before
         # the copy or move and write it back after.
-        with _EDIT_LOCK:
+        with self._edit_lock():
             return self._bulk_food_logs_locked(
                 action, from_date, to_dates, ids, target_meal_id, target_meal_time
             )
@@ -981,7 +1063,7 @@ class NutritionMixin(GarminBase):
     ) -> Any:
         # An update that got no answer may still land; a copy or move made
         # from the entries read now would then carry their old meal.
-        _check_settled("food log")
+        self._check_settled("food log")
         old = self._food_log_items(from_date, ids)
         meal_time = (
             None if target_meal_time is None else self._meal_time(target_meal_time)
@@ -1033,7 +1115,7 @@ class NutritionMixin(GarminBase):
                 rejected = _rejected(e)
                 if action == "MOVE":
                     # A late move changes the entries an update would read.
-                    _mark_unsettled("food log", e)
+                    self._mark_unsettled("food log", e)
                 later = [i["logId"] for _, rest in pending[n + 1 :] for i in rest]
                 parts = [f"applied: {done}"] if done else []
                 parts.append(
@@ -1121,6 +1203,10 @@ class NutritionMixin(GarminBase):
         """
         from_date = _validate_date_format(from_date, "from_date")
         to_date = _validate_date_format(to_date, "to_date")
+        if to_date == from_date and target_meal_id is None and target_meal_time is None:
+            raise ValueError(
+                "a move to the same day needs target_meal_id or target_meal_time"
+            )
         return self._bulk_food_logs(
             "MOVE", from_date, [to_date], log_ids, target_meal_id, target_meal_time
         )
@@ -1188,18 +1274,20 @@ class NutritionMixin(GarminBase):
                 raise ValueError(f"meal id {meal_key} is given more than once")
             if not isinstance(value, dict) or not value:
                 raise ValueError("each meal change must be a non-empty dict")
-            for time_key in ("startTime", "endTime"):
-                if time_key in value and value[time_key] is None:
-                    raise ValueError(f"{time_key} must be 'HH:MM' or 'HH:MM:SS'")
             fields = dict(value)
+            for time_key in ("startTime", "endTime"):
+                if time_key in fields:
+                    if fields[time_key] is None:
+                        raise ValueError(f"{time_key} must be 'HH:MM' or 'HH:MM:SS'")
+                    fields[time_key] = self._meal_time(fields[time_key])
             given_id = fields.pop("mealId", meal_key)
             if type(given_id) is not int or given_id != meal_key:
                 raise ValueError("mealId cannot be changed")
             if not fields:
                 raise ValueError("each meal change must change a field")
             wanted[meal_key] = fields
-        with _EDIT_LOCK:
-            _check_settled("meals")
+        with self._edit_lock():
+            self._check_settled("meals")
             current = self.connectapi(
                 f"{self.garmin_connect_nutrition_daily_meals}/{cdate}"
             )
@@ -1211,14 +1299,20 @@ class NutritionMixin(GarminBase):
                 )
             meals = []
             for old in current["meals"]:
-                meal = dict(old)
-                fields = wanted.pop(int(meal.get("mealId") or 0), None)
-                if fields is not None:
-                    for key in ("startTime", "endTime"):
-                        if key in fields:
-                            fields[key] = self._meal_time(fields[key])
-                    meal.update(fields)
-                meals.append(meal)
+                if not isinstance(old, dict):
+                    meals.append(old)  # sent back as read
+                    continue
+                try:
+                    stored_id = _coerce_positive_id(old.get("mealId"), "mealId")
+                except ValueError:
+                    meals.append(old)  # not a meal this call can match
+                    continue
+                fields = wanted.pop(stored_id, None)
+                meals.append(
+                    old
+                    if fields is None
+                    else _merge_changes(old, fields, f"meal {stored_id}")
+                )
             if wanted:
                 raise ValueError(f"no meal with id(s) {sorted(wanted)} on {cdate}")
             body = {
@@ -1267,8 +1361,8 @@ class NutritionMixin(GarminBase):
                 "micronutrientsSettings can't be changed here: Garmin rejects "
                 "the block when it is sent back"
             )
-        with _EDIT_LOCK:
-            _check_settled("settings")
+        with self._edit_lock():
+            self._check_settled("settings")
             url = f"{self.garmin_connect_nutrition_daily_settings}/{cdate}"
             current = self.connectapi(url)
             if not isinstance(current, dict) or not current:
@@ -1276,7 +1370,7 @@ class NutritionMixin(GarminBase):
             # Garmin rejects its own micronutrientsSettings block when it is sent
             # back unchanged, and leaving it out keeps it as it is.
             current.pop("micronutrientsSettings", None)
-            body = {**current, **changes}
+            body = _merge_changes(current, changes, "settings")
             what, where = f"the settings from {cdate}", f"the settings for {cdate}"
             logger.debug("Updating nutrition settings from %s", cdate)
             try:
@@ -1292,7 +1386,7 @@ class NutritionMixin(GarminBase):
                 # for a while.
                 if not _rejected(e):
                     self._nutrition_uncached_until = monotonic() + _LOCALE_TTL
-                _mark_unsettled("settings", e)
+                self._mark_unsettled("settings", e)
                 _note_if_unsure(e, what, where)
                 raise
             finally:
@@ -1433,7 +1527,7 @@ class NutritionMixin(GarminBase):
         url = f"{self.garmin_connect_nutrition_url}/customFood"
         what, where = "the custom food", "your custom foods"
         # An edit that got no answer holds the next one (see update_custom_food).
-        with _sending(what, where, None if create else "custom food"):
+        with self._sending(what, where, None if create else "custom food"):
             resp = self.client.put("connectapi", url, json=body)
         if create:
             return self._created(
@@ -1533,13 +1627,31 @@ class NutritionMixin(GarminBase):
             if number_of_units is None
             else _amount(number_of_units, "number_of_units", allow_zero=False)
         )
-        with _EDIT_LOCK:
-            _check_settled("custom food")
+        with self._edit_lock():
+            self._check_settled("custom food")
             food = _find_item(self.get_custom_food(food_id), "foodId", food_id)
             if food is None:
                 raise ValueError(f"no custom food with id {food_id}")
             meta = dict(food.get("foodMetaData") or {})
-            contents = [dict(c) for c in food.get("nutritionContents") or [{}]]
+            # Without its id the PUT would create a new food instead.
+            stored_id = meta.get("foodId")
+            if stored_id is None:
+                meta["foodId"] = food_id
+            elif str(stored_id) != food_id:
+                raise GarminConnectConnectionError(
+                    f"custom food {food_id} was read back with another id"
+                )
+            stored = food.get("nutritionContents")
+            if (
+                not isinstance(stored, list)
+                or not stored
+                or not all(isinstance(c, dict) for c in stored)
+            ):
+                # Sending a made-up serving could replace the food's own.
+                raise GarminConnectConnectionError(
+                    f"custom food {food_id} was read back without its servings"
+                )
+            contents = [dict(c) for c in stored]
             if new_name is not None:
                 meta["foodName"] = new_name
             if brand_name is not None:
@@ -1554,7 +1666,7 @@ class NutritionMixin(GarminBase):
             logger.debug("Updating a custom food")
             return self._put_custom_food(body)
 
-    def delete_custom_food(self, custom_food_id: str) -> Any:
+    def delete_custom_food(self, custom_food_id: int | str) -> Any:
         """Delete a custom food. DELETE /nutrition-service/customFood/{foodId}."""
         food_id = _food_id(custom_food_id, "custom_food_id")
         url = f"{self.garmin_connect_nutrition_url}/customFood/{food_id}"
@@ -1603,6 +1715,13 @@ class NutritionMixin(GarminBase):
         for food in foods:
             if not isinstance(food, dict):
                 raise ValueError("each food must be a dict with food_id and serving_id")
+            unknown = sorted(str(k) for k in food if k not in _MEAL_FOOD_KEYS)
+            if unknown:
+                # A misspelled "servings" would otherwise save 1 serving.
+                raise ValueError(
+                    f"unknown food field(s) {', '.join(unknown)}; use "
+                    f"{', '.join(sorted(_MEAL_FOOD_KEYS))}"
+                )
             source = _validate_choice(
                 str(food.get("source", "FATSECRET")).strip().upper(),
                 VALID_FOOD_SOURCES,
@@ -1629,7 +1748,7 @@ class NutritionMixin(GarminBase):
         url = f"{self.garmin_connect_nutrition_url}/customMeal"
         what, where = "the custom meal", "your custom meals"
         # An edit that got no answer holds the next one (see update_custom_meal).
-        with _sending(what, where, None if create else "custom meal"):
+        with self._sending(what, where, None if create else "custom meal"):
             resp = self.client.put("connectapi", url, json={"customMeal": meal})
         if create:
             return self._created(
@@ -1688,14 +1807,16 @@ class NutritionMixin(GarminBase):
         meal_id = _coerce_positive_id(custom_meal_id, "custom_meal_id")
         if name is None and foods is None:
             raise ValueError("nothing to change")
+        if foods is None and (region_code is not None or language_code is not None):
+            raise ValueError("region_code and language_code only apply with foods")
         new_name = None if name is None else _name(name, "name")
         new_foods = (
             None
             if foods is None
             else self._meal_foods(foods, region_code, language_code)
         )
-        with _EDIT_LOCK:
-            _check_settled("custom meal")
+        with self._edit_lock():
+            self._check_settled("custom meal")
             meal = dict(self._custom_meal(meal_id))
             if new_name is not None:
                 meal["name"] = new_name
@@ -1750,6 +1871,17 @@ class NutritionMixin(GarminBase):
             region, language = self._resolve_locale(
                 meta.get("regionCode") or None, meta.get("languageCode") or None
             )
+            region, language = _check_region(region), _check_language(language)
+            # Logging a food under the wrong database would log another food.
+            if not meta.get("source"):
+                raise ValueError(
+                    f"custom meal {custom_id} has a food without a food source"
+                )
+            source = _validate_choice(
+                str(meta["source"]).strip().upper(), VALID_FOOD_SOURCES, "source"
+            )
+            qty = food.get("servingQty")
+            qty = 1.0 if qty is None else _amount(qty, "servingQty", allow_zero=False)
             items.append(
                 {
                     "logId": None,
@@ -1761,10 +1893,10 @@ class NutritionMixin(GarminBase):
                     "mealId": meal_id,
                     "foodId": meta.get("foodId"),
                     "servingId": content.get("servingId"),
-                    "source": meta.get("source") or "GARMIN",
+                    "source": source,
                     "regionCode": region,
                     "languageCode": language,
-                    "servingQty": food.get("servingQty") or 1,
+                    "servingQty": qty,
                     "customMealId": custom_id,
                 }
             )
@@ -1848,14 +1980,15 @@ class NutritionMixin(GarminBase):
     # --- photos ------------------------------------------------------------
 
     def _nutrition_image_url(self, item_type: str, item_id: int | str) -> str:
-        kind = NUTRITION_IMAGE_TYPES.get(str(item_type).strip().lower())
-        if kind is None:
-            allowed = ", ".join(sorted(NUTRITION_IMAGE_TYPES))
-            raise ValueError(f"item_type must be one of: {allowed}")
+        if isinstance(item_type, str):
+            item_type = item_type.strip().lower()
+        kind = _NUTRITION_IMAGE_KINDS[
+            _validate_choice(item_type, VALID_NUTRITION_IMAGE_TYPES, "item_type")
+        ]
         # Custom meals have numeric ids; foods (and recipes) have UUIDs.
         ident = (
             str(_coerce_positive_id(item_id, "item_id"))
-            if kind == NUTRITION_IMAGE_TYPES["custom_meal"]
+            if kind == _NUTRITION_IMAGE_KINDS["custom_meal"]
             else _food_id(item_id, "item_id")
         )
         return f"{self.garmin_connect_nutrition_url}/food/upload-image/{kind}/{ident}"
@@ -1867,7 +2000,7 @@ class NutritionMixin(GarminBase):
 
         POST /nutrition-service/food/upload-image/{type}/{id} with the photo
         as multipart field ``file``, as the web app sends it. ``item_type`` is
-        a key of ``NUTRITION_IMAGE_TYPES``; ``item_id`` is the food's
+        one of ``VALID_NUTRITION_IMAGE_TYPES``; ``item_id`` is the food's
         ``foodId``, the meal's ``customMealId`` or the recipe's ``foodId``.
         Returns Garmin's answer, with the photo's ``mediaUuid``.
         """
@@ -1875,7 +2008,7 @@ class NutritionMixin(GarminBase):
         name, data, content_type = _read_image(image_path)
         what, where = "the photo", "the item's photo"
         logger.debug("Uploading a nutrition photo")
-        with _sending(what, where):
+        with self._sending(what, where):
             resp = self.client.post(
                 "connectapi", url, files={"file": (name, data, content_type)}
             )
@@ -2032,7 +2165,7 @@ class NutritionMixin(GarminBase):
         url = f"{self.garmin_connect_nutrition_url}/recipes"
         logger.debug("Creating a recipe")
         what, where = "the new recipe", "your recipes"
-        with _sending(what, where):
+        with self._sending(what, where):
             resp = self.client.post("connectapi", url, json=body)
         # get_recipe and delete_recipe take the recipe's foodId.
         return self._created(resp, what, where, ("foodId",), _food_id)
@@ -2082,8 +2215,8 @@ class NutritionMixin(GarminBase):
             None if brand_name in (None, "") else _name(brand_name, "brand_name")
         )
         new_notes = None if notes in (None, "") else _name(notes, "notes", 2000)
-        with _EDIT_LOCK:
-            _check_settled("recipe")
+        with self._edit_lock():
+            self._check_settled("recipe")
             recipe = self.get_recipe(rid)
             if not isinstance(recipe, dict) or not recipe.get("recipeId"):
                 raise ValueError(f"no recipe with foodId {rid}")
@@ -2169,7 +2302,7 @@ class NutritionMixin(GarminBase):
             url = f"{self.garmin_connect_nutrition_url}/recipes/{rid}"
             what, where = "the recipe edit", "the recipe"
             logger.debug("Updating a recipe")
-            with _sending(what, where, hold="recipe"):
+            with self._sending(what, where, hold="recipe"):
                 resp = self.client.patch("connectapi", url, json=body)
             return self._accepted(resp, what, where)
 
