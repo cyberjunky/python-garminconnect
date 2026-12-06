@@ -2179,12 +2179,20 @@ class NutritionMixin(GarminBase):
         serving_unit: str | None = None,
         brand_name: str | None = None,
         notes: str | None = None,
+        region_code: str | None = None,
+        language_code: str | None = None,
     ) -> Any:
         """Change a recipe's name, servings, details or ingredients.
 
         ``food_id`` is the recipe's ``foodId``. Reads the recipe with
         :meth:`get_recipe` and sends PATCH
-        /nutrition-service/recipes/{foodId} with every field, as the apps do.
+        /nutrition-service/recipes/{foodId} with the fields the apps send
+        (name, yield, serving unit, brand, notes, region and language, and
+        every ingredient), filled from the recipe where not changed. Other
+        fields of the read, such as its photo, are not sent and stay as they
+        are. ``region_code`` and ``language_code`` replace the recipe's own;
+        left out, the recipe's are kept (or, if unusable, taken from the
+        nutrition settings).
         ``ingredients`` replaces the list: ingredients you list keep or get
         their new amount, and the others are sent with
         ``deleteIngredient: true``. ``brand_name=""`` removes the brand and
@@ -2215,6 +2223,10 @@ class NutritionMixin(GarminBase):
             None if brand_name in (None, "") else _name(brand_name, "brand_name")
         )
         new_notes = None if notes in (None, "") else _name(notes, "notes", 2000)
+        if region_code is not None:
+            region_code = _check_region(region_code)
+        if language_code is not None:
+            language_code = _check_language(language_code)
         with self._edit_lock():
             self._check_settled("recipe")
             recipe = self.get_recipe(rid)
@@ -2224,8 +2236,13 @@ class NutritionMixin(GarminBase):
             content = recipe.get("nutritionContent") or {}
             region = recipe.get("regionCode") or meta.get("regionCode")
             language = recipe.get("languageCode") or meta.get("languageCode")
-            # Keep what the recipe has; only a missing field comes from settings.
-            locale = self._nutrition_locale(region or None, language or None)
+            # Keep what the recipe has unless replaced; only a missing or
+            # unusable field comes from settings.
+            stored = _valid_locale({"regionCode": region, "languageCode": language})
+            locale = self._nutrition_locale(
+                region_code if region_code is not None else stored["regionCode"],
+                language_code if language_code is not None else stored["languageCode"],
+            )
             old = []
             for item in recipe.get("ingredients") or []:
                 if item.get("isInactive") or item.get("deleteIngredient"):
@@ -2244,12 +2261,23 @@ class NutritionMixin(GarminBase):
                     raise ValueError(
                         f"recipe {rid} has an ingredient without a food or serving id"
                     )
+                old_source = item.get("foodSource") or item_meta.get("source")
+                if not old_source:
+                    raise ValueError(
+                        f"recipe {rid} has an ingredient without a food source"
+                    )
+                old_qty = item.get("servingQty")
+                old_qty = (
+                    1.0
+                    if old_qty is None
+                    else _amount(old_qty, "servingQty", allow_zero=False)
+                )
                 old.append(
                     {
                         "foodId": old_food,
                         "servingId": old_serving,
-                        "servingQty": item.get("servingQty") or 1,
-                        "foodSource": item.get("foodSource") or item_meta.get("source"),
+                        "servingQty": old_qty,
+                        "foodSource": old_source,
                         "regionCode": item.get("regionCode")
                         or item_meta.get("regionCode")
                         or locale["regionCode"],
