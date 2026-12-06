@@ -14,14 +14,6 @@ _N = "/nutrition-service"
 _SETTINGS = {"regionCode": "PT", "languageCode": "pt-PT"}
 
 
-@pytest.fixture(autouse=True)
-def _no_unsettled_writes(monkeypatch):
-    """Start each test without a held settings or meal write from another."""
-    from garminconnect.api import nutrition
-
-    monkeypatch.setattr(nutrition, "_UNSETTLED", {})
-
-
 class _Recorder:
     def __init__(self):
         self.calls: list[tuple[str, str, dict]] = []
@@ -1768,7 +1760,7 @@ def test_a_body_that_cant_be_sent_holds_nothing(wapi, monkeypatch, clock, call, 
 
 
 class _WatchedLock:
-    """Stands in for ``_EDIT_LOCK`` and notes each take and release.
+    """Stands in for a client's edit lock and notes each take and release.
 
     Only the thread that made it is noted, so probes from another thread
     don't show up; direct ``acquire``/``release`` calls count as well as a
@@ -1802,14 +1794,12 @@ class _WatchedLock:
         self.release()
 
 
-def _watch_edit_lock(monkeypatch, events):
+def _watch_edit_lock(g, events):
     """Note lock use in ``events``; return a check that another thread can't take it."""
     import threading
 
-    from garminconnect.api import nutrition
-
-    lock = _WatchedLock(nutrition._EDIT_LOCK, events)
-    monkeypatch.setattr(nutrition, "_EDIT_LOCK", lock)
+    lock = _WatchedLock(g._edit_lock(), events)
+    g.__dict__["_nutrition_edit_state"] = (lock, g._edit_state()[1])
 
     def free_elsewhere():
         free = []
@@ -1833,7 +1823,7 @@ def test_an_edit_holds_the_lock_from_read_to_write(wapi, monkeypatch, method):
     rec.responses[f"{_N}/settings/"] = {"calorieGoal": 2000, **_SETTINGS}
     rec.responses[f"{_N}/meals/"] = {"meals": [{"mealId": 11, "mealName": "B"}]}
     events: list[str] = []
-    free_elsewhere = _watch_edit_lock(monkeypatch, events)
+    free_elsewhere = _watch_edit_lock(g, events)
 
     def connectapi(path, **kwargs):
         events.append("read")
@@ -1928,3 +1918,18 @@ def test_demo_does_not_read_an_accepted_write_as_an_http_error(demo_module, caps
 
     _, _, message = demo_module.safe_api_call(get_food_log)
     assert "401 Unauthorized" in message
+
+
+def test_an_unanswered_write_holds_only_its_own_client(wapi, monkeypatch, clock):
+    from garminconnect import GarminConnectConnectionError
+
+    g, _rec, client = wapi
+    monkeypatch.setattr(client, "put", _no_answer())
+    with pytest.raises(GarminConnectConnectionError, match="no answer"):
+        g.update_food_log("2026-12-04", "aaa111", meal_id=12)
+    with pytest.raises(GarminConnectConnectionError, match="try again in 300 s"):
+        g._check_settled("food log")
+    # Another client (another account) is neither held nor sharing the lock.
+    other = Garmin()
+    other._check_settled("food log")
+    assert other._edit_lock() is not g._edit_lock()
