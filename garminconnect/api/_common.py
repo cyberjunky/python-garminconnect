@@ -83,6 +83,11 @@ VALID_CONSENT_TYPE_IDS = frozenset({"DI_CONNECT_UPLOAD"})
 CONSENT_LOCALE_REGEX = r"^[a-z]{2}-(?:[A-Z]{2}|\d{3})$"
 # Series accepted by usersummary-service/stats/daily?statsType=
 VALID_DAILY_STATS_TYPES = frozenset({"STEPS", "PUSHES", "CALORIES"})
+# Aggregations of fitnessstats/activity/exercises/{aggregation}/{activityType}
+VALID_EXERCISE_STATS_AGGREGATIONS = frozenset({"daily", "monthly"})
+
+# Metrics of activity-service/activity/{id}/stamina-time-in-zones/{metric}
+VALID_STAMINA_ZONE_METRICS = frozenset({"speed", "power"})
 # Dog profile statuses (profile-service/profile/pets?status=)
 VALID_DOG_STATUSES = frozenset({"active", "retired"})
 # Metrics the web app requests from the dog lifetime stats (?metric=)
