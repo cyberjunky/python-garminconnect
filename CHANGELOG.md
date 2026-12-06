@@ -11,7 +11,13 @@ page.
 
 ### Added
 
-- **Strength progress per exercise**: new `get_exercise_stats()` returns, per day or per month, the sets, reps, volume and heaviest weight of each exercise in your strength workouts (or another set-based activity type such as HIIT). It is the request behind the strength reports of the Garmin Connect mobile app, tested live on a test account.
+- **Strength progress per exercise**: new `get_exercise_stats()` returns, per day or per month, the sets, reps, volume and heaviest weight of each exercise in your strength workouts (or another set-based activity type such as HIIT). It is the request behind the strength reports of the Garmin Connect mobile app, tested live on a test account. (#504)
+
+### Fixed
+
+- **Strength workout weights are sent in kilograms**: `create_strength_exercise_step()` and `create_strength_timed_step()` multiplied `weight_kg` by 1000 before sending it, so a 120 kg target showed as 120,000 kg in Garmin Connect. Workout templates take `weightValue` in the unit named by `weightUnit`, so the value is now sent as is. Completed-activity exercise sets still report weight in grams. Tested live by uploading a workout and reading it back. (#505)
+
+- **`example.py` no longer crashes on a day without data**: Garmin sends the summary keys with null values on such a day, so printing the calories raised `TypeError`. Missing values now print as 0 and a missing resting heart rate as n/a. The example also takes "today" from the Garmin profile's timezone (`api.today()`), like the library does, instead of the machine's date. (#495)
 
 ## [0.3.21] - 2026-11-28
 
