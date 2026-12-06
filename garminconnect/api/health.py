@@ -32,6 +32,81 @@ from .base import GarminBase
 
 _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
 _EPOCH_NAIVE = datetime(1970, 1, 1)
+# Limits Garmin enforces: a night is shorter than a day, and a nap lasts
+# 5 minutes to 3 hours (Garmin answers 400 outside that range).
+_MAX_SLEEP_WINDOW = timedelta(hours=24)
+_MIN_NAP = timedelta(minutes=5)
+_MAX_NAP = timedelta(hours=3)
+# Nap times as get_naps() returns them, read as GMT.
+_NAP_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S"
+# Garmin answers 400 for a daily sleep score range over 85 days apart and for
+# more than 52 weeks of weekly scores.
+_SLEEP_SCORE_CHUNK_DAYS = 84
+_MAX_SLEEP_SCORE_WEEKS = 52
+
+
+def _require_aware(value: Any, name: str) -> datetime:
+    """Return ``value`` if it is a timezone-aware datetime that really exists."""
+    if not isinstance(value, datetime):
+        raise ValueError(f"{name} must be a datetime")
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{name} must be timezone-aware")
+    # A wall time skipped by a DST change has no real instant, so its
+    # GMT and local timestamps would disagree.
+    round_trip = value.astimezone(UTC).astimezone(value.tzinfo)
+    if round_trip.replace(tzinfo=None) != value.replace(tzinfo=None):
+        raise ValueError(f"{name} does not exist in its timezone (DST gap)")
+    return value
+
+
+def _require_window(
+    start: Any, end: Any, start_name: str, end_name: str
+) -> tuple[datetime, datetime]:
+    """Validate a start/end pair and return both converted to UTC."""
+    start_utc = _require_aware(start, start_name).astimezone(UTC)
+    end_utc = _require_aware(end, end_name).astimezone(UTC)
+    # Compare instants: with a shared tzinfo Python compares wall times and
+    # ignores fold, which misorders times in a repeated DST hour.
+    if end_utc <= start_utc:
+        raise ValueError(f"{end_name} must be after {start_name}")
+    return start_utc, end_utc
+
+
+def _require_whole_seconds(value: datetime, name: str) -> datetime:
+    """Return ``value`` if it has no fractional seconds.
+
+    Garmin keeps nap times to the second, so a fraction would be dropped from
+    the timestamps but not from the duration or from a nap's id.
+    """
+    if value.microsecond:
+        raise ValueError(f"{name} must be a whole second (no microseconds)")
+    return value
+
+
+def _epoch_ms(dt: datetime) -> int:
+    """Return an aware datetime as epoch milliseconds."""
+    return (dt - _EPOCH_UTC) // timedelta(milliseconds=1)
+
+
+def _nap_ms(value: Any, name: str) -> int:
+    """Return a nap time as epoch ms.
+
+    Accepts a timezone-aware datetime or a ``napStartTimestampGMT`` /
+    ``napEndTimestampGMT`` string from :meth:`HealthMixin.get_naps`, which is
+    GMT without an offset.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            parsed = datetime.strptime(text.split(".")[0], _NAP_TIMESTAMP_FORMAT)
+        except ValueError as e:
+            raise ValueError(
+                f"{name} must be a timezone-aware datetime or a GMT timestamp "
+                f"like '2026-12-04T13:00:00', got: {value!r}"
+            ) from e
+        return _epoch_ms(parsed.replace(tzinfo=UTC))
+    value = _require_whole_seconds(_require_aware(value, name), name)
+    return _epoch_ms(value.astimezone(UTC))
 
 
 class HealthMixin(GarminBase):
@@ -287,6 +362,58 @@ class HealthMixin(GarminBase):
         url = f"{self.garmin_connect_body_battery_events_url}/{cdate}"
         logger.debug("Requesting body battery event data")
 
+        return self.connectapi(url)
+
+    def get_body_battery_message(self) -> dict[str, Any]:
+        """Return the data behind today's Body Battery message in the app.
+
+        GET /wellness-service/wellness/bodyBattery/messagingToday. The
+        endpoint takes no date and always answers for today. The response has ``calendarDate``,
+        ``deltaValue`` (the change), ``timeOfDay``, the start and end of the
+        period it covers and ``confirmedTotalSleepSeconds``; the fields are
+        null when there is nothing to report.
+        """
+        url = f"{self.garmin_connect_wellness_url}/bodyBattery/messagingToday"
+        logger.debug("Requesting today's body battery message")
+        return self.connectapi(url)
+
+    def get_health_status(self, cdate: str | None = None) -> dict[str, Any]:
+        """Return Health Status for a day (default today).
+
+        GET /healthstatus-service/healthstatus/summary/{date}: the overnight
+        metrics Garmin compares with the user's baseline, as on the Health
+        Status page. Empty dict when the day has no Health Status (Garmin
+        answers 204).
+        """
+        cdate = self._date_or_today(cdate)
+        url = f"{self.garmin_connect_health_status_url}/{cdate}"
+        logger.debug("Requesting health status")
+        return self.connectapi(url)
+
+    def get_health_status_range(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Return Health Status summaries for each day in a date range.
+
+        GET /healthstatus-service/healthstatus/summary/{start}/{end}. The
+        list is empty when the range has no Health Status.
+        """
+        start, end = _validate_date_range(start, end)
+        url = f"{self.garmin_connect_health_status_url}/{start}/{end}"
+        logger.debug("Requesting health status range")
+        return self.connectapi(url)
+
+    def get_manual_stress_levels(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Return the stress levels the user logged by hand in a date range.
+
+        GET /metrics-service/metrics/manualstresslevel/daily/{start}/{end}.
+        Each entry has ``calendarDate`` and ``manualStressLevel``. The list
+        is empty when nothing was logged in the range.
+        """
+        start, end = _validate_date_range(start, end)
+        url = (
+            f"{self.garmin_connect_metrics_base_url}/manualstresslevel/daily/"
+            f"{start}/{end}"
+        )
+        logger.debug("Requesting manual stress levels")
         return self.connectapi(url)
 
     def add_hydration_data(
@@ -1323,64 +1450,156 @@ class HealthMixin(GarminBase):
         logger.debug("Requesting daily sleep")
         return self.connectapi(url, params=params)
 
+    def _sleep_window_utc(
+        self, cdate: str, sleep_start: datetime, sleep_end: datetime
+    ) -> tuple[str, datetime, datetime]:
+        """Validate a night's window; return the date and both times in UTC."""
+        cdate = _validate_date_format(cdate, "cdate")
+        start, end = _require_window(sleep_start, sleep_end, "sleep_start", "sleep_end")
+        if end - start >= _MAX_SLEEP_WINDOW:
+            raise ValueError("a sleep window must be shorter than 24 hours")
+        # Garmin files a night under the day you woke up where you were, so
+        # use sleep_end's own timezone: the profile's timezone would misplace
+        # a night slept while travelling.
+        wake_day = sleep_end.date().isoformat()
+        if wake_day != cdate:
+            raise ValueError(
+                f"cdate must be the day you wake up ({wake_day}), got: {cdate}"
+            )
+        return cdate, start, end
+
     def set_sleep_window(
         self, cdate: str, sleep_start: datetime, sleep_end: datetime
     ) -> dict[str, Any]:
         """Change when the night recorded for a day started and ended.
 
-        ``cdate`` is the sleep's calendar date (the day you woke up), as in
-        :meth:`get_daily_sleep`. ``sleep_start`` and ``sleep_end`` must be
-        timezone-aware datetimes; the wall-clock time in their timezone is
-        what Garmin shows as the local sleep time. URL and method are the ones
-        the web app's "Edit sleep" dialog uses: the method reads the day's sleep
-        record with GET /sleep-service/sleep/dailySleep?date, replaces the
-        four timestamps (``sleepStartTimestampGMT``/``Local`` and
-        ``sleepEndTimestampGMT``/``Local``, epoch milliseconds; the local
-        ones are the wall-clock time encoded as if it were UTC) and sends the
-        whole record back with PUT /sleep-service/sleep/dailySleep/{id}.
-        Garmin recalculates the night (sleep time and stages) for the new window.
+        ``cdate`` is the sleep's calendar date: the day you woke up, as in
+        :meth:`get_daily_sleep`; it must match the date of ``sleep_end`` in
+        that datetime's own timezone.
+        ``sleep_start`` and ``sleep_end`` must be timezone-aware datetimes
+        less than 24 hours apart. Garmin shows the times in your profile's
+        timezone, whatever timezone the datetimes carry. URL and method are
+        the ones the web app's "Edit sleep" dialog uses: the method reads the
+        day's sleep record with GET /sleep-service/sleep/dailySleep?date,
+        replaces the four timestamps (``sleepStartTimestampGMT``/``Local`` and
+        ``sleepEndTimestampGMT``/``Local``, epoch milliseconds; the local ones
+        are the profile's wall-clock time encoded as if it were UTC) and sends
+        the whole record back with PUT /sleep-service/sleep/dailySleep/{id}.
+        Garmin recalculates the night (sleep time and stages) for the new
+        window, and the record's ``id`` becomes the new start timestamp.
         Returns the sleep record read back after the write. Raises
-        ``ValueError`` when the day has no sleep record.
+        ``ValueError`` when the day has no sleep record; use
+        :meth:`create_sleep_window` for that.
         """
-        cdate = _validate_date_format(cdate, "cdate")
-        for name, value in (("sleep_start", sleep_start), ("sleep_end", sleep_end)):
-            if not isinstance(value, datetime):
-                raise ValueError(f"{name} must be a datetime")
-            if value.tzinfo is None or value.utcoffset() is None:
-                raise ValueError(f"{name} must be timezone-aware")
-            # A wall time skipped by a DST change has no real instant, so its
-            # GMT and local timestamps would disagree.
-            round_trip = value.astimezone(UTC).astimezone(value.tzinfo)
-            if round_trip.replace(tzinfo=None) != value.replace(tzinfo=None):
-                raise ValueError(f"{name} does not exist in its timezone (DST gap)")
-        # Compare instants: with a shared tzinfo Python compares wall times and
-        # ignores fold, which misorders times in a repeated DST hour.
-        if sleep_end.astimezone(UTC) <= sleep_start.astimezone(UTC):
-            raise ValueError("sleep_end must be after sleep_start")
+        cdate, start, end = self._sleep_window_utc(cdate, sleep_start, sleep_end)
 
         url = f"{self.garmin_connect_sleep_service_url}/sleep/dailySleep"
         params = {"date": cdate}
         current = self.connectapi(url, params=params)
         if not isinstance(current, dict) or not current.get("id"):
-            raise ValueError(f"no sleep record found for {cdate}")
+            raise ValueError(
+                f"no sleep record found for {cdate}; use create_sleep_window()"
+            )
         sleep_id = _coerce_positive_id(current["id"], "sleep id")
 
-        def gmt_ms(dt: datetime) -> int:
-            return (dt - _EPOCH_UTC) // timedelta(milliseconds=1)
+        tz = self._user_tzinfo()
 
         def local_ms(dt: datetime) -> int:
-            return (dt.replace(tzinfo=None) - _EPOCH_NAIVE) // timedelta(milliseconds=1)
+            wall = dt.astimezone(tz).replace(tzinfo=None)
+            return (wall - _EPOCH_NAIVE) // timedelta(milliseconds=1)
 
         payload = {
             **current,
-            "sleepStartTimestampGMT": gmt_ms(sleep_start),
-            "sleepEndTimestampGMT": gmt_ms(sleep_end),
-            "sleepStartTimestampLocal": local_ms(sleep_start),
-            "sleepEndTimestampLocal": local_ms(sleep_end),
+            "sleepStartTimestampGMT": _epoch_ms(start),
+            "sleepEndTimestampGMT": _epoch_ms(end),
+            "sleepStartTimestampLocal": local_ms(start),
+            "sleepEndTimestampLocal": local_ms(end),
         }
         logger.debug("Updating sleep window for %s", cdate)
         self.client.put("connectapi", f"{url}/{sleep_id}", json=payload)
         return self.connectapi(url, params=params)
+
+    def create_sleep_window(
+        self, cdate: str, sleep_start: datetime, sleep_end: datetime
+    ) -> dict[str, Any]:
+        """Add a night of sleep to a day that has none.
+
+        The web app's "Add sleep": POST /sleep-service/sleep/dailySleep with
+        ``calendarDate``, ``sleepStartTimestampGMT``/``sleepEndTimestampGMT``
+        (epoch ms), ``sleepTimeSeconds``, ``napTimeSeconds`` 0,
+        ``sleepWindowConfirmed``, ``userProfilePK`` and
+        ``sleepWindowConfirmationType`` ``"manually_confirmed"``. Arguments
+        are checked as in :meth:`set_sleep_window`: ``cdate`` is the day you
+        woke up, and the times are timezone-aware datetimes less than 24
+        hours apart. Garmin works out the local times from your profile's
+        timezone.
+
+        Garmin would silently replace a night that is already there, which
+        could be one recorded by a watch, so the day is read first and a
+        ``ValueError`` is raised if it has sleep; change that night with
+        :meth:`set_sleep_window` instead. The check is a read before the
+        write, and Garmin's POST takes no precondition, so a night that a
+        watch syncs between the two is still replaced. A night cannot be
+        deleted: Garmin answers 405 and the web app has no delete. Returns the sleep record
+        read back after the write; its ``id`` is the start timestamp.
+        """
+        cdate, start, end = self._sleep_window_utc(cdate, sleep_start, sleep_end)
+
+        url = f"{self.garmin_connect_sleep_service_url}/sleep/dailySleep"
+        params = {"date": cdate}
+        current = self.connectapi(url, params=params)
+        if not isinstance(current, dict):
+            # Without a readable record the day may still have a night that
+            # the POST would replace, so do not send it.
+            raise GarminConnectConnectionError(
+                f"Unexpected answer reading the sleep of {cdate}; nothing was sent"
+            )
+        if current.get("id"):
+            raise ValueError(
+                f"{cdate} already has sleep; use set_sleep_window() to change it"
+            )
+        payload = {
+            "calendarDate": cdate,
+            "sleepStartTimestampGMT": _epoch_ms(start),
+            "sleepEndTimestampGMT": _epoch_ms(end),
+            "sleepTimeSeconds": int((end - start).total_seconds()),
+            "napTimeSeconds": 0,
+            "sleepWindowConfirmed": True,
+            "userProfilePK": self._require_profile_id(),
+            "sleepWindowConfirmationType": "manually_confirmed",
+        }
+        logger.debug("Creating sleep window for %s", cdate)
+        self.client.post("connectapi", url, json=payload)
+        return self.connectapi(url, params=params)
+
+    def set_sleep_note(self, cdate: str, note: str) -> Any:
+        """Set the note on a day's sleep.
+
+        PUT /sleep-service/sleep/dailySleep/{date}/note ``{"userNote"}``;
+        Garmin echoes the body. An empty string sets an empty note. Read the
+        note back with ``get_sleep_data(cdate)["dailySleepDTO"]["userNote"]``.
+        A note on a day without sleep was not tried.
+        """
+        cdate = _validate_date_format(cdate, "cdate")
+        if not isinstance(note, str):
+            raise ValueError("note must be a string")
+        url = f"{self.garmin_connect_sleep_service_url}/sleep/dailySleep/{cdate}/note"
+        logger.debug("Setting sleep note for %s", cdate)
+        return self._json_or_none(
+            self.client.put("connectapi", url, json={"userNote": note})
+        )
+
+    def delete_sleep_note(self, cdate: str) -> Any:
+        """Remove the note from a day's sleep.
+
+        DELETE /sleep-service/sleep/dailySleep/{date}/note; Garmin answers 204
+        and ``get_sleep_data(cdate)["dailySleepDTO"]["userNote"]`` reads back
+        null. Only the note is removed: a sleep entry itself cannot be deleted.
+        """
+        cdate = _validate_date_format(cdate, "cdate")
+        url = f"{self.garmin_connect_sleep_service_url}/sleep/dailySleep/{cdate}/note"
+        logger.debug("Deleting sleep note for %s", cdate)
+        return self._json_or_none(self.client.delete("connectapi", url))
 
     def get_naps(
         self, cdate: str | None = None, include_overlaps: bool = True
@@ -1394,6 +1613,106 @@ class HealthMixin(GarminBase):
         params = {"includeOverlaps": str(bool(include_overlaps)).lower()}
         logger.debug("Requesting naps")
         return self.connectapi(url, params=params)
+
+    def _nap_payload(self, nap_start: datetime, nap_end: datetime) -> dict[str, Any]:
+        """Validate a nap and return the body the web app sends for it."""
+        start, end = _require_window(nap_start, nap_end, "nap_start", "nap_end")
+        _require_whole_seconds(start, "nap_start")
+        _require_whole_seconds(end, "nap_end")
+        if not _MIN_NAP <= end - start <= _MAX_NAP:
+            raise ValueError("a nap must last from 5 minutes to 3 hours")
+        tz = self._user_tzinfo()
+
+        def offset_minutes(dt: datetime) -> int:
+            offset = dt.astimezone(tz).utcoffset() or timedelta(0)
+            return int(offset.total_seconds() // 60)
+
+        return {
+            # Garmin files a nap under its day in the profile's timezone.
+            "calendarDate": end.astimezone(tz).date().isoformat(),
+            "userProfilePK": self._require_profile_id(),
+            "napTimeSec": int((end - start).total_seconds()),
+            "napStartTimestampGMT": start.strftime(_NAP_TIMESTAMP_FORMAT) + ".0",
+            "napEndTimestampGMT": end.strftime(_NAP_TIMESTAMP_FORMAT) + ".0",
+            # Minutes from GMT to the profile's local time, as the web app
+            # sends them (it shows a nap at GMT + offset * 60 000 ms).
+            "napStartTimeOffset": offset_minutes(start),
+            "napEndTimeOffset": offset_minutes(end),
+            "napSource": 2,  # entered by hand, as the web app sends
+        }
+
+    def add_nap(self, nap_start: datetime, nap_end: datetime) -> dict[str, Any]:
+        """Add a nap.
+
+        POST /sleep-service/sleep/nap, the web app's "Add nap".
+        ``nap_start`` and ``nap_end`` are timezone-aware datetimes in whole
+        seconds, 5 minutes to 3 hours apart. Garmin only takes a nap that ends today in your
+        profile's timezone and refuses one that overlaps another nap (400).
+        Returns the nap Garmin saved; :meth:`get_naps` lists it.
+        """
+        payload = self._nap_payload(nap_start, nap_end)
+        url = f"{self.garmin_connect_sleep_service_url}/sleep/nap"
+        logger.debug("Adding nap for %s", payload["calendarDate"])
+        return self._json_or_none(self.client.post("connectapi", url, json=payload))
+
+    def _find_nap(self, cdate: str, nap_start: datetime | str) -> dict[str, Any]:
+        """Return the nap on ``cdate`` that starts at ``nap_start``."""
+        start_ms = _nap_ms(nap_start, "nap_start")
+        for nap in self.get_naps(cdate) or []:
+            stamp = nap.get("napStartTimestampGMT") if isinstance(nap, dict) else None
+            if stamp and _nap_ms(stamp, "napStartTimestampGMT") == start_ms:
+                return dict(nap)
+        raise ValueError(f"no nap on {cdate} starts at {nap_start}")
+
+    def set_nap_window(
+        self,
+        cdate: str,
+        current_start: datetime | str,
+        nap_start: datetime,
+        nap_end: datetime,
+    ) -> Any:
+        """Move a nap to new start and end times.
+
+        ``current_start`` picks the nap on ``cdate``: a timezone-aware
+        datetime or the ``napStartTimestampGMT`` string from
+        :meth:`get_naps`. The nap is read with :meth:`get_naps` for its end
+        time and device, then PUT
+        /sleep-service/sleep/nap/{date}/{oldStartMs}/{oldEndMs} sends the
+        body of :meth:`add_nap` with the new times, as the web app's
+        "Edit nap" does. The new times follow the rules of :meth:`add_nap`.
+        Garmin answers 204, so this returns None; read the nap back with
+        :meth:`get_naps`. Raises ``ValueError`` when no nap on ``cdate``
+        starts at ``current_start``.
+        """
+        cdate = _validate_date_format(cdate, "cdate")
+        current = self._find_nap(cdate, current_start)
+        old_start = _nap_ms(current["napStartTimestampGMT"], "napStartTimestampGMT")
+        if not current.get("napEndTimestampGMT"):
+            raise ValueError(f"the nap on {cdate} has no end time in Garmin's answer")
+        old_end = _nap_ms(current["napEndTimestampGMT"], "napEndTimestampGMT")
+        payload = self._nap_payload(nap_start, nap_end)
+        if current.get("deviceId") is not None:
+            payload["deviceId"] = current["deviceId"]
+        url = (
+            f"{self.garmin_connect_sleep_service_url}/sleep/nap/"
+            f"{cdate}/{old_start}/{old_end}"
+        )
+        logger.debug("Updating nap on %s", cdate)
+        return self._json_or_none(self.client.put("connectapi", url, json=payload))
+
+    def delete_nap(self, cdate: str, nap_start: datetime | str) -> Any:
+        """Delete a nap.
+
+        DELETE /sleep-service/sleep/nap/{date}/{napStartMs}, as the web app
+        does. ``nap_start`` is a timezone-aware datetime or the
+        ``napStartTimestampGMT`` string from :meth:`get_naps`. Garmin answers
+        204, so this returns None.
+        """
+        cdate = _validate_date_format(cdate, "cdate")
+        start_ms = _nap_ms(nap_start, "nap_start")
+        url = f"{self.garmin_connect_sleep_service_url}/sleep/nap/{cdate}/{start_ms}"
+        logger.debug("Deleting nap on %s", cdate)
+        return self._json_or_none(self.client.delete("connectapi", url))
 
     def get_sleep_stats_weekly(
         self, end: str | None = None, weeks: int = 52
@@ -1420,6 +1739,49 @@ class HealthMixin(GarminBase):
             f"{self.garmin_connect_sleep_service_url}/stats/sleep/overall/{start}/{end}"
         )
         logger.debug("Requesting overall sleep stats")
+        return self.connectapi(url)
+
+    def get_sleep_scores_daily(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Return the sleep score of each day from ``start`` to ``end``.
+
+        GET /sleep-service/stats/daily/sleep/score/{start}/{end}. Garmin
+        refuses dates more than 85 days apart, so a longer range is read in
+        84-day pieces and joined. Days without a scored night are left out,
+        so the list is empty for a range with no sleep from a watch.
+        """
+        start, end = _validate_date_range(start, end)
+        first = datetime.strptime(start, DATE_FORMAT_STR).date()
+        last = datetime.strptime(end, DATE_FORMAT_STR).date()
+        results: list[dict[str, Any]] = []
+        while first <= last:
+            chunk_end = min(first + timedelta(days=_SLEEP_SCORE_CHUNK_DAYS), last)
+            url = (
+                f"{self.garmin_connect_sleep_service_url}/stats/daily/sleep/score/"
+                f"{first.isoformat()}/{chunk_end.isoformat()}"
+            )
+            logger.debug("Requesting daily sleep scores")
+            results.extend(self.connectapi(url) or [])
+            first = chunk_end + timedelta(days=1)
+        return results
+
+    def get_sleep_scores_weekly(
+        self, end: str | None = None, weeks: int = 52
+    ) -> list[dict[str, Any]]:
+        """Return the average sleep score of each of ``weeks`` weeks up to ``end``.
+
+        GET /sleep-service/stats/weekly/sleep/score/{end}/{weeks}. ``end``
+        defaults to today; ``weeks`` is 1 to 52, the most Garmin accepts.
+        Weeks without a scored night are left out.
+        """
+        end = self._date_or_today(end, "end")
+        weeks = _validate_positive_integer(weeks, "weeks")
+        if weeks > _MAX_SLEEP_SCORE_WEEKS:
+            raise ValueError(f"weeks must be at most {_MAX_SLEEP_SCORE_WEEKS}")
+        url = (
+            f"{self.garmin_connect_sleep_service_url}/stats/weekly/sleep/score/"
+            f"{end}/{weeks}"
+        )
+        logger.debug("Requesting weekly sleep scores")
         return self.connectapi(url)
 
     def get_health_snapshots(self, cdate: str | None = None) -> list[dict[str, Any]]:

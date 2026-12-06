@@ -98,7 +98,8 @@ class TargetType:
 
 
 # Weight unit for strength workout target loads.
-# Garmin stores ``weightValue`` in GRAMS tagged with this kilogram unit.
+# Garmin workout templates expect ``weightValue`` directly in kilograms when
+# paired with this unit (``factor: 1000.0`` is Garmin's unit-definition metadata).
 WEIGHT_UNIT_KILOGRAM = {"unitId": 8, "unitKey": "kilogram", "factor": 1000.0}
 
 
@@ -721,7 +722,7 @@ def _strength_exercise_step(
 ) -> ExecutableStep:
     extra: dict[str, Any] = {"category": category, "exerciseName": exercise_name}
     if weight_kg is not None:
-        extra["weightValue"] = float(weight_kg) * 1000.0
+        extra["weightValue"] = float(weight_kg)
         extra["weightUnit"] = dict(WEIGHT_UNIT_KILOGRAM)
 
     return ExecutableStep(
