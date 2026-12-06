@@ -1050,6 +1050,30 @@ menu_categories = {
                 "desc": "Convert latest activity to a course (not saved)",
                 "key": "convert_activity_to_course",
             },
+            "d": {
+                "desc": "Full-resolution track of latest activity",
+                "key": "get_activity_polyline_full_resolution",
+            },
+            "e": {
+                "desc": "Time in each bike gear, latest activity",
+                "key": "get_activity_time_in_gear",
+            },
+            "f": {
+                "desc": "Time in stamina zones by speed, latest activity",
+                "key": "get_activity_stamina_time_in_zones",
+            },
+            "g": {
+                "desc": "Connect IQ data fields of latest activity",
+                "key": "get_activity_connect_iq_fields",
+            },
+            "h": {
+                "desc": "Workouts linked to latest activity",
+                "key": "get_activity_workouts",
+            },
+            "i": {
+                "desc": "Activity type for FIT sport 1, sub-sport 0",
+                "key": "get_activity_type_for_fit_sport",
+            },
         },
     },
     "f": {
@@ -6643,6 +6667,30 @@ def execute_api_call(api: Garmin, key: str) -> None:
             ),
             "get_activity_segments": _web(
                 api, "get_activity_segments", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_polyline_full_resolution": _web(
+                api,
+                "get_activity_polyline_full_resolution",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_activity_time_in_gear": _web(
+                api, "get_activity_time_in_gear", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_stamina_time_in_zones": _web(
+                api,
+                "get_activity_stamina_time_in_zones",
+                lambda: (_latest_activity_id(api), "speed"),
+            ),
+            "get_activity_connect_iq_fields": _web(
+                api,
+                "get_activity_connect_iq_fields",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_activity_workouts": _web(
+                api, "get_activity_workouts", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_type_for_fit_sport": _web(
+                api, "get_activity_type_for_fit_sport", lambda: (1, 0)
             ),
             "get_personal_records_for_activity": _web(
                 api,
