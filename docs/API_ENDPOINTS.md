@@ -178,6 +178,38 @@ account and read back.
 | `get_nutrition_countries_and_languages()` | `GET /nutrition-service/metadata/countriesAndLanguages` |  | yes |
 | `get_micronutrient_guidance(age, gender, is_pregnant=False)` | `GET /nutrition-service/metadata/micronutrients/guidance?age&gender&isPregnant` |  | yes |
 | `get_custom_food_serving_units()` | `GET /nutrition-service/metadata/customFoodServingUnits` |  | yes |
+| `log_food(cdate, meal_id, food_id, serving_id, servings=1.0, source='FATSECRET', meal_time=None, ...)` | `PUT /nutrition-service/food/logs` | One `ADD` item. | yes |
+| `update_food_log(cdate, log_id, servings=None, serving_id=None, meal_id=None, meal_time=None)` | `PUT /nutrition-service/food/logs` | One `UPDATE` item built from the logged entry. | yes |
+| `delete_food_logs(cdate, log_ids)` | `DELETE /nutrition-service/food/logs/{date}` | Body `{logIds}`. | yes |
+| `quick_add_food(cdate, meal_id, calories, name=None, carbs=None, protein=None, fat=None, meal_time=None)` | `PUT /nutrition-service/food/logs/quickAdd` |  | yes |
+| `copy_food_logs(from_date, to_dates, log_ids, target_meal_id=None, target_meal_time=None)` | `PUT /nutrition-service/food/logs/bulk` | `action: COPY`. Garmin needs `targetMealId`, so entries keep their own meal, one request per meal. | yes |
+| `move_food_logs(from_date, to_date, log_ids, target_meal_id=None, target_meal_time=None)` | `PUT /nutrition-service/food/logs/bulk` | `action: MOVE`. | yes |
+| `recognize_food_image(image_path, region_code=None, language_code=None)` | `POST /nutrition-service/food/search/image-recognition` | JSON `{imageB64, regionCode, languageCode}`, as the mobile app sends it; JPEG only. | yes |
+| `update_nutrition_meals(cdate, changes)` | `PUT /nutrition-service/meals/{date}` | Saved as a new version from `cdate` on; Garmin allows dates within 30 days of today. | no |
+| `update_nutrition_settings(cdate, changes)` | `PUT /nutrition-service/settings/{date}?handleFutureLoggedFoodDeletion=false` | Read-modify-write; `micronutrientsSettings` is left out (Garmin rejects it sent back). | yes |
+| `calculate_nutrition_goals(weight_change_type, current_weight_grams, target_weight_grams, ...)` | `POST /nutrition-service/settings/calculateGoals` | Needs an activity level or active calories; nothing is saved. | yes |
+| `get_custom_foods(query=None, start=0, limit=20)` | `GET /nutrition-service/customFood?searchExpression&start&limit&includeContent=true` |  | yes |
+| `get_custom_food(custom_food_id)` | `GET /nutrition-service/customFood?customFoodUuid` |  | yes |
+| `create_custom_food(name, serving_unit, number_of_units, calories, nutrients=None, brand_name=None, ...)` | `PUT /nutrition-service/customFood` | Returns the food with its `foodId`. | yes |
+| `update_custom_food(custom_food_id, name=None, brand_name=None, serving_unit=None, number_of_units=None, nutrients=None)` | `PUT /nutrition-service/customFood` | Read-modify-write. | yes |
+| `delete_custom_food(custom_food_id)` | `DELETE /nutrition-service/customFood/{foodId}` |  | yes |
+| `get_custom_meals(query=None, start=0, limit=20)` | `GET /nutrition-service/customMeal?searchExpression&start&limit&includeContent=true` |  | yes |
+| `get_custom_meal(custom_meal_id)` | `GET /nutrition-service/customMeal?customMealId` |  | yes |
+| `create_custom_meal(name, foods, region_code=None, language_code=None)` | `PUT /nutrition-service/customMeal` | Body `{customMeal: {name, foods}}`. | yes |
+| `update_custom_meal(custom_meal_id, name=None, foods=None, ...)` | `PUT /nutrition-service/customMeal` | Read-modify-write. | yes |
+| `delete_custom_meal(custom_meal_id)` | `DELETE /nutrition-service/customMeal/{customMealId}` |  | yes |
+| `log_custom_meal(cdate, meal_id, custom_meal_id, meal_time=None)` | `PUT /nutrition-service/food/logs` | One `ADD` item per food, tagged with `customMealId`. | yes |
+| `get_nutrition_favorites(query=None, start=0, limit=50)` | `GET /nutrition-service/favorite?searchExpression&start&limit&includeContent=true` | `consumables`. | yes |
+| `add_favorite_food(food_id, serving_id, source='FATSECRET', servings=1.0, ...)` | `PUT /nutrition-service/favorite/food` |  | yes |
+| `remove_favorite_food(food_id)` | `DELETE /nutrition-service/favorite/food/{foodId}` |  | yes |
+| `set_custom_meal_favorite(custom_meal_id, favorite=True)` | `PUT /nutrition-service/favorite/meal` | Body `{customMealId, isFavorite}`. | yes |
+| `upload_nutrition_image(item_type, item_id, image_path)` | `POST /nutrition-service/food/upload-image/{type}/{id}` | Multipart field `file`; type `NUTRITION_CUSTOM_FOOD`, `NUTRITION_CUSTOM_MEAL` or `NUTRITION_RECIPE`. | yes |
+| `delete_nutrition_image(item_type, item_id)` | `DELETE /nutrition-service/food/upload-image/{type}/{id}` |  | yes |
+| `get_recipes(query=None, start=0, limit=20)` | `GET /nutrition-service/recipes?searchExpression&start&limit` |  | yes |
+| `get_recipe(food_id)` | `GET /nutrition-service/recipes/{foodId}?includeInactive=true` | Recipes are addressed by `foodId`, not `recipeId`. | yes |
+| `create_recipe(name, servings, ingredients, serving_unit='SERVING', brand_name=None, notes=None, ...)` | `POST /nutrition-service/recipes` | Garmin requires `servingUnit`. | yes |
+| `update_recipe(food_id, name=None, servings=None, ingredients=None, ...)` | `PATCH /nutrition-service/recipes/{foodId}` | Every field is sent; removed ingredients carry `deleteIngredient: true`. | yes |
+| `delete_recipe(food_id)` | `DELETE /nutrition-service/recipes/{foodId}` |  | yes |
 
 ## Weight and blood pressure (`weight-service`, `bloodpressure-service`)
 
@@ -422,10 +454,9 @@ leaderboards, inbox/newsfeed, ad-hoc challenge invites, profile image upload,
 Office 365 calendar sync, Fitbit import, dive/golf specifics, device-synced
 animals (`animal-service/animal`, empty on an account without a dog-capable
 watch, so unverified), the
-Index scale set-up (`weightscale-service`), nutrition favourites/recipes/custom
-foods, dashboard layout (`userfocus-service`) and UI preferences
-(`userpreference-service`, apart from lifestyle auto-logging). Open an issue if
-you need one of them.
+Index scale set-up (`weightscale-service`), dashboard layout (`userfocus-service`)
+and UI preferences (`userpreference-service`, apart from lifestyle
+auto-logging). Open an issue if you need one of them.
 
 The GraphQL gateway operations the dashboard uses are listed in
 [graphql_operations.md](graphql_operations.md).
