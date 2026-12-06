@@ -919,3 +919,109 @@ def test_activity_detail_reads_reject_bad_arguments(api, call, message):
     with pytest.raises(ValueError, match=message):
         call(g)
     assert rec.calls == []
+
+
+# --- Health Status and other health reads ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "path", "params"),
+    [
+        (
+            "get_health_status",
+            ("2026-10-15",),
+            "/healthstatus-service/healthstatus/summary/2026-10-15",
+            None,
+        ),
+        (
+            "get_health_status",
+            (),
+            "/healthstatus-service/healthstatus/summary/2026-10-16",
+            None,
+        ),
+        (
+            "get_health_status_range",
+            ("2026-10-01", "2026-10-16"),
+            "/healthstatus-service/healthstatus/summary/2026-10-01/2026-10-16",
+            None,
+        ),
+        (
+            "get_body_battery_message",
+            (),
+            "/wellness-service/wellness/bodyBattery/messagingToday",
+            None,
+        ),
+        (
+            "get_manual_stress_levels",
+            ("2026-10-01", "2026-10-16"),
+            "/metrics-service/metrics/manualstresslevel/daily/2026-10-01/2026-10-16",
+            None,
+        ),
+        (
+            "get_stamina_curve_change",
+            ("2026-10-01", "2026-10-16"),
+            "/metrics-service/metrics/stamina-curve/earliest-and-latest",
+            {"startDate": "2026-10-01", "endDate": "2026-10-16"},
+        ),
+        (
+            "get_blood_pressure_categories",
+            (),
+            "/bloodpressure-service/bloodpressure/category/level",
+            None,
+        ),
+        (
+            "get_pushes_goal",
+            (),
+            "/wellness-service/wellness/wellness-goals/consolidated/pushes/2026-10-16",
+            None,
+        ),
+        (
+            "get_pushes_goal",
+            ("2026-10-02",),
+            "/wellness-service/wellness/wellness-goals/consolidated/pushes/2026-10-02",
+            None,
+        ),
+    ],
+)
+def test_health_reads_send_the_app_request(api, method, args, path, params):
+    g, rec = api
+    rec.result = {"ok": True}
+    assert getattr(g, method)(*args) == {"ok": True}
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == params
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_health_status_range",
+        "get_manual_stress_levels",
+        "get_stamina_curve_change",
+    ],
+)
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-10-16", "2026-10-01"),
+        ("2026-13-01", "2026-10-16"),
+        ("2026-10-01", "../x"),
+        ("2026-10-01", None),
+    ],
+)
+def test_health_range_reads_reject_bad_dates(api, method, start, end):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(start, end)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
+    "method", ["get_health_status", "get_pushes_goal"]
+)
+@pytest.mark.parametrize("bad", ["2026-02-30", "16-10-2026", "2026-10-16/x", 20261016])
+def test_health_day_reads_reject_bad_dates(api, method, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(bad)
+    assert rec.calls == []
