@@ -9,6 +9,10 @@ page.
 
 ## [Unreleased]
 
+### Added
+
+- **Strength progress per exercise**: new `get_exercise_stats()` returns, per day or per month, the sets, reps, volume and heaviest weight of each exercise in your strength workouts (or another set-based activity type such as HIIT). It is the request behind the strength reports of the Garmin Connect mobile app, tested live on a test account. (#504)
+
 ### Fixed
 
 - **Strength workout weights are sent in kilograms**: `create_strength_exercise_step()` and `create_strength_timed_step()` multiplied `weight_kg` by 1000 before sending it, so a 120 kg target showed as 120,000 kg in Garmin Connect. Workout templates take `weightValue` in the unit named by `weightUnit`, so the value is now sent as is. Completed-activity exercise sets still report weight in grams. Tested live by uploading a workout and reading it back. (#505)
