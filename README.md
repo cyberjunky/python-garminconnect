@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **357 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **366 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,11 +52,11 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 435 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 444 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
-- **Daily Health & Activity**: 33 methods (today's health data plus daily calories, resting HR and sleep ranges, editing when a night started and ended, Health Status, today's Body Battery message, stress logged by hand, blood pressure categories, adding and editing a night of sleep, sleep notes, naps)
+- **Daily Health & Activity**: 42 methods (today's health data plus daily calories, resting HR and sleep ranges, editing when a night started and ended, Health Status, today's Body Battery message, stress logged by hand, blood pressure categories, adding and editing a night of sleep, sleep notes, naps, lifestyle logging)
 - **Advanced Health Metrics**: 35 methods (fitness metrics, HRV, VO2, FTP range, training readiness, training zones, running tolerance, training load balance, daily training status, activity training load)
 - **Historical Data & Trends**: 33 methods (date range queries, weekly aggregates, strength totals per exercise, stamina curve change, sleep scores)
 - **Activities & Workouts**: 39 methods (comprehensive activity, workout management, typed workout uploads including strength and swim CSS targets, in-place edit, scheduling, push to device, import, activity type/subtype filtering, earliest-upcoming-workout lookup, activity photos: list, add and remove)
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (357 API methods)
+python3 ./demo.py      # comprehensive demo (366 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-435 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+444 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -176,15 +176,18 @@ python3 ./demo.py      # comprehensive demo (357 API methods)
 
 </details>
 
-<details><summary><b>Daily health & wellness</b> (88)</summary>
+<details><summary><b>Daily health & wellness</b> (97)</summary>
 
 | Method | Description |
 | --- | --- |
 | `add_hydration_data(value_in_ml, timestamp=None, cdate=None)` | Log a hydration intake in ml (negative values subtract). |
 | `add_jetlag_trip(start_date, end_date, flights)` | Create a Jet Lag Adviser trip. |
 | `add_nap(nap_start, nap_end)` | Add a nap. |
+| `clear_lifestyle_behavior_log(behavior_id, cdate)` | Remove a day's log entry for a lifestyle behavior. |
+| `create_lifestyle_behaviors(behaviors)` | Create custom lifestyle behaviors and return them. |
 | `create_sleep_window(cdate, sleep_start, sleep_end)` | Add a night of sleep to a day that has none. |
 | `delete_jetlag_trip(trip_id)` | Delete a Jet Lag Adviser trip. |
+| `delete_lifestyle_behaviors(behavior_ids)` | Delete custom lifestyle behaviors. |
 | `delete_nap(cdate, nap_start)` | Delete a nap. |
 | `delete_sleep_note(cdate)` | Remove the note from a day's sleep. |
 | `download_health_snapshot(requested_date)` | Download the Health Snapshot ZIP file for a calendar date. |
@@ -227,6 +230,8 @@ python3 ./demo.py      # comprehensive demo (357 API methods)
 | `get_intensity_minutes_data(cdate)` | Return available Intensity Minutes data 'cdate' format 'YYYY-MM-DD'. |
 | `get_jetlag_status(cdate=None)` | Return the Jet Lag Adviser guidance for a day (empty dict without a trip). |
 | `get_jetlag_trips()` | Return all Jet Lag Adviser trips, each with its flights. |
+| `get_lifestyle_auto_logging()` | Return the lifestyle auto-logging setting as `{"key", "value"}`. |
+| `get_lifestyle_behaviors(cdate)` | Return every lifestyle logging behavior, built-in and custom. |
 | `get_lifestyle_logging_data(cdate)` | Return lifestyle logging data for 'cdate' format 'YYYY-MM-DD'. |
 | `get_lifetime_totals()` | Return lifetime totals (distance, steps, calories, active days, ...). |
 | `get_manual_stress_levels(start, end)` | Return the stress levels the user logged by hand in a date range. |
@@ -263,11 +268,15 @@ python3 ./demo.py      # comprehensive demo (357 API methods)
 | `get_weekly_steps(end, weeks=52)` | Fetch weekly steps aggregates. |
 | `get_weekly_stress(end, weeks=52)` | Fetch weekly stress aggregates. |
 | `get_weekly_wellness_stats(start, end, metric_ids=None)` | Return weekly wellness metrics (default: resting heart rate, id 60). |
+| `log_lifestyle_behavior(behavior_id, cdate, logged=True, amount=None, sub_type_amounts=None)` | Log a lifestyle behavior for a day, replacing that day's entry. |
+| `set_lifestyle_auto_logging(enabled)` | Turn lifestyle auto-logging on or off. |
 | `set_nap_window(cdate, current_start, nap_start, nap_end)` | Move a nap to new start and end times. |
 | `set_sleep_note(cdate, note)` | Set the note on a day's sleep. |
 | `set_sleep_window(cdate, sleep_start, sleep_end)` | Change when the night recorded for a day started and ended. |
 | `set_steps_goal(steps, cdate=None)` | Set a manual daily step goal, or return to the device's automatic goal. |
+| `set_tracked_lifestyle_behaviors(behavior_ids, cdate=None)` | Set which lifestyle behaviors are tracked from a date on. |
 | `update_jetlag_trip(trip_id, start_date, end_date, flights)` | Replace a Jet Lag Adviser trip. |
+| `update_lifestyle_behavior(behavior_id, *, name=None, measurement_type=None, sleep_related=None)` | Edit a custom lifestyle behavior and return it. |
 
 </details>
 
@@ -1114,7 +1123,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 357 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 366 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 

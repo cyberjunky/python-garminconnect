@@ -368,6 +368,15 @@ class GarminBase:
         self.garmin_connect_daily_lifestyle_logging_url = (
             "/lifestylelogging-service/dailyLog"
         )
+        self.garmin_connect_lifestyle_behaviors_url = (
+            "/lifestylelogging-service/behaviours"
+        )
+        self.garmin_connect_tracked_lifestyle_behaviors_url = (
+            "/lifestylelogging-service/trackedBehaviours"
+        )
+        self.garmin_connect_lifestyle_auto_logging_url = (
+            "/userpreference-service/lifestyle.auto-logging.enabled"
+        )
 
         # Service roots for the endpoints mapped from the Garmin Connect web
         # app (see docs/API_ENDPOINTS.md).
