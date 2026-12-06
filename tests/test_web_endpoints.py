@@ -890,6 +890,7 @@ def test_exercise_stats_rejects_bad_arguments(api, args, message):
     g, rec = api
     with pytest.raises(ValueError, match=message):
         g.get_exercise_stats(*args)
+    assert rec.calls == []
 
 
 # --- Activity details and dives ----------------------------------------------
