@@ -64,6 +64,9 @@ VALID_WORKOUT_ORDER_BY = frozenset(
 VALID_DAILY_STATS_TYPES = frozenset({"STEPS", "PUSHES", "CALORIES"})
 # Aggregations of fitnessstats/activity/exercises/{aggregation}/{activityType}
 VALID_EXERCISE_STATS_AGGREGATIONS = frozenset({"daily", "monthly"})
+
+# Metrics of activity-service/activity/{id}/stamina-time-in-zones/{metric}
+VALID_STAMINA_ZONE_METRICS = frozenset({"speed", "power"})
 # Dog profile statuses (profile-service/profile/pets?status=)
 VALID_DOG_STATUSES = frozenset({"active", "retired"})
 # Metrics the web app requests from the dog lifetime stats (?metric=)
