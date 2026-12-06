@@ -8,11 +8,12 @@ import base64
 import math
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from time import monotonic
+from types import MappingProxyType
 from typing import Any
 
 from requests.exceptions import InvalidJSONError
@@ -56,6 +57,37 @@ _MAX_PAGE = 100
 
 VALID_FOOD_SOURCES = frozenset({"GARMIN", "FATSECRET"})
 VALID_WEIGHT_CHANGE_TYPES = frozenset({"LOSS", "MAINTAIN", "GAIN", "NO_GOAL"})
+# Nutrients a custom food's serving can carry, besides calories.
+CUSTOM_FOOD_NUTRIENTS = frozenset(
+    {
+        "carbs",
+        "protein",
+        "fat",
+        "fiber",
+        "sugar",
+        "addedSugars",
+        "saturatedFat",
+        "monounsaturatedFat",
+        "polyunsaturatedFat",
+        "transFat",
+        "cholesterol",
+        "sodium",
+        "potassium",
+        "vitaminA",
+        "vitaminC",
+        "vitaminD",
+        "calcium",
+        "iron",
+    }
+)
+# Item types that can have a photo, and the name Garmin's upload path uses.
+_NUTRITION_IMAGE_KINDS = MappingProxyType(
+    {
+        "custom_food": "NUTRITION_CUSTOM_FOOD",
+        "custom_meal": "NUTRITION_CUSTOM_MEAL",
+    }
+)
+VALID_NUTRITION_IMAGE_TYPES = frozenset(_NUTRITION_IMAGE_KINDS)
 VALID_ACTIVITY_LEVELS = frozenset(
     {
         "SEDENTARY",
@@ -200,6 +232,48 @@ def _find_logged_items(node: Any, wanted: set[str]) -> dict[str, dict[str, Any]]
         elif isinstance(cur, list):
             stack.extend(cur)
     return found
+
+
+# Keys of a food in create_custom_meal() and update_custom_meal().
+_MEAL_FOOD_KEYS = frozenset({"food_id", "serving_id", "servings", "source"})
+
+
+def _name(value: Any, name: str, max_len: int = 100) -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    if not text or len(text) > max_len:
+        raise ValueError(
+            f"{name} must be a non-empty string of at most {max_len} characters"
+        )
+    return text
+
+
+def _nutrients(values: dict[str, Any] | None) -> dict[str, float]:
+    if values is None:
+        return {}
+    if not isinstance(values, dict):
+        raise ValueError("nutrients must be a dict such as {'protein': 12}")
+    unknown = sorted(str(k) for k in values if k not in CUSTOM_FOOD_NUTRIENTS)
+    if unknown:
+        raise ValueError(f"unknown nutrient(s) {unknown}")
+    return {k: _amount(v, f"nutrients[{k}]") for k, v in values.items()}
+
+
+def _find_item(node: Any, key: str, value: Any) -> dict[str, Any] | None:
+    """Return the first dict under ``node`` whose ``key`` (or foodMetaData's) is ``value``."""
+    stack = [node]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            meta = item.get("foodMetaData")
+            found = item.get(key)
+            if found is None and isinstance(meta, dict):
+                found = meta.get(key)
+            if found is not None and str(found) == str(value):
+                return item
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(reversed(item))
+    return None
 
 
 def _read_image(image_path: str | Path) -> tuple[str, bytes, str]:
@@ -1387,3 +1461,563 @@ class NutritionMixin(GarminBase):
         url = f"{self.garmin_connect_nutrition_daily_settings}/calculateGoals"
         logger.debug("Calculating nutrition goals")
         return self.client.post("connectapi", url, json=body, api=True)
+
+    # --- custom foods ------------------------------------------------------
+
+    def get_custom_foods(
+        self, query: str | None = None, start: int = 0, limit: int = 20
+    ) -> dict[str, Any]:
+        """List your custom foods (``customFoods``), optionally filtered by name.
+
+        GET /nutrition-service/customFood?searchExpression&start&limit
+        &includeContent=true.
+        """
+        start, limit = _page(start, limit)
+        params: dict[str, Any] = {
+            "start": start,
+            "limit": limit,
+            "includeContent": "true",
+        }
+        if query is not None:
+            params["searchExpression"] = _query_text(query, "query")
+        url = f"{self.garmin_connect_nutrition_url}/customFood"
+        logger.debug("Requesting custom foods")
+        return self.connectapi(url, params=params)
+
+    def get_custom_food(self, custom_food_id: str) -> Any:
+        """Return one custom food by its ``foodId``.
+
+        GET /nutrition-service/customFood?customFoodUuid={id}, as the web app
+        reads it.
+        """
+        params = {"customFoodUuid": _food_id(custom_food_id, "custom_food_id")}
+        url = f"{self.garmin_connect_nutrition_url}/customFood"
+        logger.debug("Requesting a custom food")
+        return self.connectapi(url, params=params)
+
+    def _created(
+        self,
+        resp: Any,
+        what: str,
+        where: str,
+        id_path: tuple[str, ...],
+        check: Callable[[Any, str], Any],
+    ) -> Any:
+        """Decode the answer to a create Garmin accepted.
+
+        The answer holds the new item's ID under ``id_path``, which must pass
+        ``check``, the test the item's get and delete methods apply. Without
+        a usable ID the caller can't tell the item exists, and a retry would
+        create it again.
+        """
+        result = self._accepted(resp, what, where)
+        found: Any = result
+        for key in id_path:
+            found = found.get(key) if isinstance(found, dict) else None
+        try:
+            check(found, "id")
+        except ValueError:
+            raise _unconfirmed(
+                what, where, "its answer holds no usable ID for it"
+            ) from None
+        return result
+
+    def _put_custom_food(self, body: dict[str, Any], create: bool = False) -> Any:
+        url = f"{self.garmin_connect_nutrition_url}/customFood"
+        what, where = "the custom food", "your custom foods"
+        # An edit that got no answer holds the next one (see update_custom_food).
+        with self._sending(what, where, None if create else "custom food"):
+            resp = self.client.put("connectapi", url, json=body)
+        if create:
+            return self._created(
+                resp, what, where, ("foodMetaData", "foodId"), _food_id
+            )
+        return self._accepted(resp, what, where)
+
+    def create_custom_food(
+        self,
+        name: str,
+        serving_unit: str,
+        number_of_units: float,
+        calories: float,
+        nutrients: dict[str, float] | None = None,
+        brand_name: str | None = None,
+        region_code: str | None = None,
+        language_code: str | None = None,
+    ) -> Any:
+        """Create a custom food with one serving.
+
+        PUT /nutrition-service/customFood with a food that has no ``foodId``.
+        ``serving_unit`` is a unit name from
+        :meth:`get_custom_food_serving_units` (such as ``"g"``) and
+        ``number_of_units`` how many of it one serving is. ``nutrients`` adds
+        amounts for the keys in ``CUSTOM_FOOD_NUTRIENTS`` (grams, or mg for
+        cholesterol, sodium, potassium, calcium and iron); calories are their
+        own argument here, unlike in :meth:`update_custom_food`. Log it with
+        :meth:`log_food` and ``source="GARMIN"``; remove it with
+        :meth:`delete_custom_food`.
+        """
+        brand = None if brand_name in (None, "") else _name(brand_name, "brand_name")
+        meta: dict[str, Any] = {
+            "foodName": _name(name, "name"),
+            "foodType": "BRAND" if brand else "GENERIC",
+            **self._nutrition_locale(region_code, language_code),
+        }
+        if brand:
+            meta["brandName"] = brand
+        serving = {
+            "servingUnit": _name(serving_unit, "serving_unit", 50),
+            "numberOfUnits": _amount(
+                number_of_units, "number_of_units", allow_zero=False
+            ),
+            "calories": _amount(calories, "calories"),
+            **_nutrients(nutrients),
+        }
+        logger.debug("Creating a custom food")
+        return self._put_custom_food(
+            {"foodMetaData": meta, "nutritionContents": [serving]}, create=True
+        )
+
+    def update_custom_food(
+        self,
+        custom_food_id: str,
+        name: str | None = None,
+        brand_name: str | None = None,
+        serving_unit: str | None = None,
+        number_of_units: float | None = None,
+        nutrients: dict[str, float] | None = None,
+    ) -> Any:
+        """Change a custom food's name, brand, serving or nutrient amounts.
+
+        Reads the food with :meth:`get_custom_food`, applies the changes and
+        sends it back with PUT /nutrition-service/customFood. ``nutrients``
+        may include ``calories``; amounts you leave out stay as they are.
+        Serving and nutrient changes apply to the food's first serving (the
+        only one a food made with :meth:`create_custom_food` has).
+
+        If the write gets no answer (a timeout or a 5xx), it may still land,
+        so custom food edits in this process are refused for five minutes after it:
+        they would send back fields read before it and undo it.
+        """
+        food_id = _food_id(custom_food_id, "custom_food_id")
+        if nutrients is not None and not isinstance(nutrients, dict):
+            raise ValueError("nutrients must be a dict such as {'protein': 12}")
+        changes = dict(nutrients or {})
+        calories = changes.pop("calories", None)
+        new_nutrients = _nutrients(changes)
+        if calories is not None:
+            new_nutrients["calories"] = _amount(calories, "nutrients[calories]")
+        if (
+            name is brand_name is serving_unit is number_of_units is None
+            and not new_nutrients
+        ):
+            raise ValueError("nothing to change")
+        # Check the plain fields before reading the food. A brand of ""
+        # removes it; anything else must be a valid name.
+        new_name = None if name is None else _name(name, "name")
+        new_brand = (
+            None if brand_name in (None, "") else _name(brand_name, "brand_name")
+        )
+        new_unit = (
+            None if serving_unit is None else _name(serving_unit, "serving_unit", 50)
+        )
+        new_units = (
+            None
+            if number_of_units is None
+            else _amount(number_of_units, "number_of_units", allow_zero=False)
+        )
+        with self._edit_lock():
+            self._check_settled("custom food")
+            food = _find_item(self.get_custom_food(food_id), "foodId", food_id)
+            if food is None:
+                raise ValueError(f"no custom food with id {food_id}")
+            meta = dict(food.get("foodMetaData") or {})
+            # Without its id the PUT would create a new food instead.
+            stored_id = meta.get("foodId")
+            if stored_id is None:
+                meta["foodId"] = food_id
+            elif str(stored_id) != food_id:
+                raise GarminConnectConnectionError(
+                    f"custom food {food_id} was read back with another id"
+                )
+            stored = food.get("nutritionContents")
+            if (
+                not isinstance(stored, list)
+                or not stored
+                or not all(isinstance(c, dict) for c in stored)
+            ):
+                # Sending a made-up serving could replace the food's own.
+                raise GarminConnectConnectionError(
+                    f"custom food {food_id} was read back without its servings"
+                )
+            contents = [dict(c) for c in stored]
+            if new_name is not None:
+                meta["foodName"] = new_name
+            if brand_name is not None:
+                meta["brandName"] = new_brand
+                meta["foodType"] = "BRAND" if new_brand else "GENERIC"
+            if new_unit is not None:
+                contents[0]["servingUnit"] = new_unit
+            if new_units is not None:
+                contents[0]["numberOfUnits"] = new_units
+            contents[0].update(new_nutrients)
+            body = {**food, "foodMetaData": meta, "nutritionContents": contents}
+            logger.debug("Updating a custom food")
+            return self._put_custom_food(body)
+
+    def delete_custom_food(self, custom_food_id: int | str) -> Any:
+        """Delete a custom food. DELETE /nutrition-service/customFood/{foodId}."""
+        food_id = _food_id(custom_food_id, "custom_food_id")
+        url = f"{self.garmin_connect_nutrition_url}/customFood/{food_id}"
+        logger.debug("Deleting a custom food")
+        return self._json_or_none(self.client.delete("connectapi", url))
+
+    # --- custom meals ------------------------------------------------------
+
+    def get_custom_meals(
+        self, query: str | None = None, start: int = 0, limit: int = 20
+    ) -> dict[str, Any]:
+        """List your custom meals (``customMeals``), optionally filtered by name.
+
+        GET /nutrition-service/customMeal?searchExpression&start&limit
+        &includeContent=true.
+        """
+        start, limit = _page(start, limit)
+        params: dict[str, Any] = {
+            "start": start,
+            "limit": limit,
+            "includeContent": "true",
+        }
+        if query is not None:
+            params["searchExpression"] = _query_text(query, "query")
+        url = f"{self.garmin_connect_nutrition_url}/customMeal"
+        logger.debug("Requesting custom meals")
+        return self.connectapi(url, params=params)
+
+    def get_custom_meal(self, custom_meal_id: int | str) -> Any:
+        """Return one custom meal. GET /nutrition-service/customMeal?customMealId."""
+        params = {"customMealId": _coerce_positive_id(custom_meal_id, "custom_meal_id")}
+        url = f"{self.garmin_connect_nutrition_url}/customMeal"
+        logger.debug("Requesting a custom meal")
+        return self.connectapi(url, params=params)
+
+    def _meal_foods(
+        self,
+        foods: list[dict[str, Any]],
+        region_code: str | None,
+        language_code: str | None,
+    ) -> list[dict[str, Any]]:
+        if not isinstance(foods, list) or not foods:
+            raise ValueError("foods must be a non-empty list")
+        locale = self._nutrition_locale(region_code, language_code)
+        items = []
+        for food in foods:
+            if not isinstance(food, dict):
+                raise ValueError("each food must be a dict with food_id and serving_id")
+            unknown = sorted(str(k) for k in food if k not in _MEAL_FOOD_KEYS)
+            if unknown:
+                # A misspelled "servings" would otherwise save 1 serving.
+                raise ValueError(
+                    f"unknown food field(s) {', '.join(unknown)}; use "
+                    f"{', '.join(sorted(_MEAL_FOOD_KEYS))}"
+                )
+            source = _validate_choice(
+                str(food.get("source", "FATSECRET")).strip().upper(),
+                VALID_FOOD_SOURCES,
+                "source",
+            )
+            items.append(
+                {
+                    "foodMetaData": {
+                        "foodId": _food_id(food.get("food_id"), "food_id"),
+                        "source": source,
+                        **locale,
+                    },
+                    "nutritionContent": {
+                        "servingId": _food_id(food.get("serving_id"), "serving_id")
+                    },
+                    "servingQty": _amount(
+                        food.get("servings", 1.0), "servings", allow_zero=False
+                    ),
+                }
+            )
+        return items
+
+    def _put_custom_meal(self, meal: dict[str, Any], create: bool = False) -> Any:
+        url = f"{self.garmin_connect_nutrition_url}/customMeal"
+        what, where = "the custom meal", "your custom meals"
+        # An edit that got no answer holds the next one (see update_custom_meal).
+        with self._sending(what, where, None if create else "custom meal"):
+            resp = self.client.put("connectapi", url, json={"customMeal": meal})
+        if create:
+            return self._created(
+                resp, what, where, ("customMealId",), _coerce_positive_id
+            )
+        return self._accepted(resp, what, where)
+
+    def create_custom_meal(
+        self,
+        name: str,
+        foods: list[dict[str, Any]],
+        region_code: str | None = None,
+        language_code: str | None = None,
+    ) -> Any:
+        """Create a custom meal from foods in Garmin's database.
+
+        PUT /nutrition-service/customMeal with ``{"customMeal": {...}}``.
+        ``foods`` is a list of ``{"food_id", "serving_id", "servings",
+        "source"}`` dicts, with the ids from :meth:`search_foods` (or
+        ``source="GARMIN"`` for a custom food). Log it with
+        :meth:`log_custom_meal`; remove it with :meth:`delete_custom_meal`.
+        """
+        meal = {
+            "name": _name(name, "name"),
+            "foods": self._meal_foods(foods, region_code, language_code),
+        }
+        logger.debug("Creating a custom meal")
+        return self._put_custom_meal(meal, create=True)
+
+    def _custom_meal(self, custom_meal_id: int) -> dict[str, Any]:
+        meal = _find_item(
+            self.get_custom_meal(custom_meal_id), "customMealId", custom_meal_id
+        )
+        if meal is None:
+            raise ValueError(f"no custom meal with id {custom_meal_id}")
+        return meal
+
+    def update_custom_meal(
+        self,
+        custom_meal_id: int | str,
+        name: str | None = None,
+        foods: list[dict[str, Any]] | None = None,
+        region_code: str | None = None,
+        language_code: str | None = None,
+    ) -> Any:
+        """Rename a custom meal or replace its foods.
+
+        Reads the meal with :meth:`get_custom_meal`, applies the changes and
+        sends it back with PUT /nutrition-service/customMeal. ``foods`` takes
+        the same dicts as :meth:`create_custom_meal` and replaces the list.
+
+        If the write gets no answer (a timeout or a 5xx), it may still land,
+        so custom meal edits in this process are refused for five minutes after it:
+        they would send back fields read before it and undo it.
+        """
+        meal_id = _coerce_positive_id(custom_meal_id, "custom_meal_id")
+        if name is None and foods is None:
+            raise ValueError("nothing to change")
+        if foods is None and (region_code is not None or language_code is not None):
+            raise ValueError("region_code and language_code only apply with foods")
+        new_name = None if name is None else _name(name, "name")
+        new_foods = (
+            None
+            if foods is None
+            else self._meal_foods(foods, region_code, language_code)
+        )
+        with self._edit_lock():
+            self._check_settled("custom meal")
+            meal = dict(self._custom_meal(meal_id))
+            if new_name is not None:
+                meal["name"] = new_name
+            if new_foods is not None:
+                meal["foods"] = new_foods
+            logger.debug("Updating a custom meal")
+            return self._put_custom_meal(meal)
+
+    def delete_custom_meal(self, custom_meal_id: int | str) -> Any:
+        """Delete a custom meal. DELETE /nutrition-service/customMeal/{id}."""
+        meal_id = _coerce_positive_id(custom_meal_id, "custom_meal_id")
+        url = f"{self.garmin_connect_nutrition_url}/customMeal/{meal_id}"
+        logger.debug("Deleting a custom meal")
+        return self._json_or_none(self.client.delete("connectapi", url))
+
+    def log_custom_meal(
+        self,
+        cdate: str,
+        meal_id: int | str,
+        custom_meal_id: int | str,
+        meal_time: str | time | None = None,
+    ) -> Any:
+        """Log every food of a custom meal to a meal of the day.
+
+        Reads the custom meal and sends PUT /nutrition-service/food/logs with
+        one ``ADD`` item per food, each tagged with ``customMealId``, as the
+        web app does. Each food becomes its own logged entry that
+        :meth:`delete_food_logs` removes.
+        """
+        cdate = _validate_date_format(cdate, "cdate")
+        meal_id = _coerce_positive_id(meal_id, "meal_id")
+        custom_id = _coerce_positive_id(custom_meal_id, "custom_meal_id")
+        meal_time_text = self._meal_time(meal_time)
+        foods = self._custom_meal(custom_id).get("foods") or []
+        if not foods:
+            raise ValueError(f"custom meal {custom_id} has no foods")
+        timestamp = _log_timestamp()
+        items = []
+        for food in foods:
+            meta = food.get("foodMetaData") or {}
+            content = (
+                food.get("selectedNutritionContent")
+                or food.get("nutritionContent")
+                or (food.get("nutritionContents") or [{}])[0]
+            )
+            if not meta.get("foodId") or not content.get("servingId"):
+                raise ValueError(
+                    f"custom meal {custom_id} has a food without a food or serving id"
+                )
+            # Each food keeps its own region and language; the nutrition
+            # settings fill only a field the food lacks.
+            region, language = self._resolve_locale(
+                meta.get("regionCode") or None, meta.get("languageCode") or None
+            )
+            region, language = _check_region(region), _check_language(language)
+            # Logging a food under the wrong database would log another food.
+            if not meta.get("source"):
+                raise ValueError(
+                    f"custom meal {custom_id} has a food without a food source"
+                )
+            source = _validate_choice(
+                str(meta["source"]).strip().upper(), VALID_FOOD_SOURCES, "source"
+            )
+            qty = food.get("servingQty")
+            qty = 1.0 if qty is None else _amount(qty, "servingQty", allow_zero=False)
+            items.append(
+                {
+                    "logId": None,
+                    "logTimestamp": timestamp,
+                    "logSource": _LOG_SOURCE,
+                    "logCategory": "REGULAR_LOG",
+                    "mealTime": meal_time_text,
+                    "action": "ADD",
+                    "mealId": meal_id,
+                    "foodId": meta.get("foodId"),
+                    "servingId": content.get("servingId"),
+                    "source": source,
+                    "regionCode": region,
+                    "languageCode": language,
+                    "servingQty": qty,
+                    "customMealId": custom_id,
+                }
+            )
+        logger.debug("Logging a custom meal on %s", cdate)
+        return self._put_food_logs(cdate, items)
+
+    # --- favorites ---------------------------------------------------------
+
+    def get_nutrition_favorites(
+        self, query: str | None = None, start: int = 0, limit: int = 50
+    ) -> dict[str, Any]:
+        """List favorite foods and meals (``consumables``).
+
+        GET /nutrition-service/favorite?searchExpression&start&limit
+        &includeContent=true.
+        """
+        start, limit = _page(start, limit)
+        params: dict[str, Any] = {
+            "start": start,
+            "limit": limit,
+            "includeContent": "true",
+        }
+        if query is not None:
+            params["searchExpression"] = _query_text(query, "query")
+        url = f"{self.garmin_connect_nutrition_url}/favorite"
+        logger.debug("Requesting favorite foods")
+        return self.connectapi(url, params=params)
+
+    def add_favorite_food(
+        self,
+        food_id: int | str,
+        serving_id: int | str,
+        source: str = "FATSECRET",
+        servings: float = 1.0,
+        region_code: str | None = None,
+        language_code: str | None = None,
+    ) -> Any:
+        """Mark a food as a favorite, with the serving to suggest.
+
+        PUT /nutrition-service/favorite/food, as the web app's star button
+        sends it. Remove it with :meth:`remove_favorite_food`.
+        """
+        body = {
+            "foodId": _food_id(food_id, "food_id"),
+            "servingId": _food_id(serving_id, "serving_id"),
+            "source": _validate_choice(
+                str(source).strip().upper(), VALID_FOOD_SOURCES, "source"
+            ),
+            "servingQty": _amount(servings, "servings", allow_zero=False),
+            **self._nutrition_locale(region_code, language_code),
+        }
+        url = f"{self.garmin_connect_nutrition_url}/favorite/food"
+        logger.debug("Adding a favorite food")
+        return self._json_or_none(self.client.put("connectapi", url, json=body))
+
+    def remove_favorite_food(self, food_id: int | str) -> Any:
+        """Unmark a favorite food. DELETE /nutrition-service/favorite/food/{foodId}."""
+        food_id = _food_id(food_id, "food_id")
+        url = f"{self.garmin_connect_nutrition_url}/favorite/food/{food_id}"
+        logger.debug("Removing a favorite food")
+        return self._json_or_none(self.client.delete("connectapi", url))
+
+    def set_custom_meal_favorite(
+        self, custom_meal_id: int | str, favorite: bool = True
+    ) -> Any:
+        """Mark or unmark a custom meal as a favorite.
+
+        PUT /nutrition-service/favorite/meal with ``{customMealId,
+        isFavorite}``.
+        """
+        if not isinstance(favorite, bool):
+            raise ValueError("favorite must be True or False")
+        body = {
+            "customMealId": _coerce_positive_id(custom_meal_id, "custom_meal_id"),
+            "isFavorite": favorite,
+        }
+        url = f"{self.garmin_connect_nutrition_url}/favorite/meal"
+        logger.debug("Setting a custom meal favorite")
+        return self._json_or_none(self.client.put("connectapi", url, json=body))
+
+    # --- photos ------------------------------------------------------------
+
+    def _nutrition_image_url(self, item_type: str, item_id: int | str) -> str:
+        if isinstance(item_type, str):
+            item_type = item_type.strip().lower()
+        kind = _NUTRITION_IMAGE_KINDS[
+            _validate_choice(item_type, VALID_NUTRITION_IMAGE_TYPES, "item_type")
+        ]
+        # Custom meals have numeric ids; foods (and recipes) have UUIDs.
+        ident = (
+            str(_coerce_positive_id(item_id, "item_id"))
+            if kind == _NUTRITION_IMAGE_KINDS["custom_meal"]
+            else _food_id(item_id, "item_id")
+        )
+        return f"{self.garmin_connect_nutrition_url}/food/upload-image/{kind}/{ident}"
+
+    def upload_nutrition_image(
+        self, item_type: str, item_id: int | str, image_path: str | Path
+    ) -> Any:
+        """Add a photo (JPEG or PNG) to a custom food or custom meal.
+
+        POST /nutrition-service/food/upload-image/{type}/{id} with the photo
+        as multipart field ``file``, as the web app sends it. ``item_type`` is
+        one of ``VALID_NUTRITION_IMAGE_TYPES``; ``item_id`` is the food's
+        ``foodId`` or the meal's ``customMealId``. Returns Garmin's answer,
+        with the photo's ``mediaUuid``.
+        """
+        url = self._nutrition_image_url(item_type, item_id)
+        name, data, content_type = _read_image(image_path)
+        what, where = "the photo", "the item's photo"
+        logger.debug("Uploading a nutrition photo")
+        with self._sending(what, where):
+            resp = self.client.post(
+                "connectapi", url, files={"file": (name, data, content_type)}
+            )
+        return self._created(resp, what, where, ("mediaUuid",), _food_id)
+
+    def delete_nutrition_image(self, item_type: str, item_id: int | str) -> Any:
+        """Remove the photo of a custom food or custom meal.
+
+        DELETE /nutrition-service/food/upload-image/{type}/{id}.
+        """
+        url = self._nutrition_image_url(item_type, item_id)
+        logger.debug("Deleting a nutrition photo")
+        return self._json_or_none(self.client.delete("connectapi", url))

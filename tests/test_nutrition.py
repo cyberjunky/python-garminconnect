@@ -1443,6 +1443,547 @@ def test_quick_add_checks_arguments_before_the_meal_time(wapi, monkeypatch, kwar
     args = {"meal_id": 11, **kwargs}
     with pytest.raises(ValueError):
         g.quick_add_food("2026-12-04", args.pop("meal_id"), 250, **args)
+
+
+# --- custom foods, custom meals, favorites, photos ----------------------------
+
+_FOOD = {
+    "foodMetaData": {
+        "foodId": "abc123",
+        "foodName": "Porridge",
+        "source": "GARMIN",
+        "regionCode": "PT",
+        "languageCode": "pt-PT",
+    },
+    "nutritionContents": [
+        {"servingId": "s1", "servingUnit": "g", "numberOfUnits": 100.0, "calories": 370}
+    ],
+}
+_MEAL = {
+    "customMealId": 303246,
+    "name": "Breakfast",
+    "foods": [
+        {
+            "foodMetaData": {
+                "foodId": "5388",
+                "source": "FATSECRET",
+                "regionCode": "PT",
+                "languageCode": "pt-PT",
+            },
+            "nutritionContent": {"servingId": "9"},
+            "servingQty": 2.0,
+        },
+        {
+            "foodMetaData": {"foodId": "abc123", "source": "GARMIN"},
+            "nutritionContents": [{"servingId": "s1"}],
+        },
+    ],
+}
+
+
+def test_custom_food_reads(api):
+    g, rec = api
+    g.get_custom_foods("oat", start=20, limit=10)
+    path, params = rec.calls[-1][1], rec.calls[-1][2]["params"]
+    assert path == f"{_N}/customFood"
+    assert params == {
+        "start": 20,
+        "limit": 10,
+        "includeContent": "true",
+        "searchExpression": "oat",
+    }
+    g.get_custom_food("abc123")
+    assert rec.calls[-1][2]["params"] == {"customFoodUuid": "abc123"}
+    with pytest.raises(ValueError):
+        g.get_custom_food("../x")
+
+
+def _answer_writes(client, monkeypatch, body):
+    """Make the stub client answer each write with ``body``, as a create is."""
+    record = client._record
+
+    def answer(method, path, kw):
+        record(method, path, kw)
+        return _Resp(200, body)
+
+    monkeypatch.setattr(client, "_record", answer)
+
+
+def test_create_custom_food(wapi, monkeypatch):
+    g, _, client = wapi
+    _answer_writes(client, monkeypatch, {"foodMetaData": {"foodId": "new-uuid"}})
+    g.create_custom_food(
+        " Porridge ", "g", 100, 370, {"protein": 13, "fat": 7}, brand_name="Mill"
+    )
+    method, path, kw = client.calls[-1]
+    assert (method, path) == ("PUT", f"{_N}/customFood")
+    assert kw["json"] == {
+        "foodMetaData": {
+            "foodName": "Porridge",
+            "foodType": "BRAND",
+            "brandName": "Mill",
+            **_SETTINGS,
+        },
+        "nutritionContents": [
+            {
+                "servingUnit": "g",
+                "numberOfUnits": 100.0,
+                "calories": 370.0,
+                "protein": 13.0,
+                "fat": 7.0,
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("args", "kwargs"),
+    [
+        (("", "g", 100, 1), {}),
+        (("Oats", "", 100, 1), {}),
+        (("Oats", "g", 0, 1), {}),
+        (("Oats", "g", 100, -1), {}),
+        (("Oats", "g", 100, 1), {"nutrients": {"gluten": 1}}),
+        (("Oats", "g", 100, 1), {"nutrients": {"fat": float("inf")}}),
+    ],
+)
+def test_create_custom_food_rejects_bad_input(wapi, args, kwargs):
+    g, _, client = wapi
+    with pytest.raises(ValueError):
+        g.create_custom_food(*args, **kwargs)
+    assert not client.calls
+
+
+def test_update_custom_food_keeps_other_fields(wapi):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/customFood"] = _FOOD
+    g.update_custom_food("abc123", name="Oats", nutrients={"calories": 380, "fat": 6})
+    body = client.calls[-1][2]["json"]
+    assert body["foodMetaData"]["foodId"] == "abc123"
+    assert body["foodMetaData"]["foodName"] == "Oats"
+    assert body["nutritionContents"][0] == {
+        "servingId": "s1",
+        "servingUnit": "g",
+        "numberOfUnits": 100.0,
+        "calories": 380.0,
+        "fat": 6.0,
+    }
+    assert _FOOD["nutritionContents"][0]["calories"] == 370
+    with pytest.raises(ValueError, match="nothing"):
+        g.update_custom_food("abc123")
+    with pytest.raises(ValueError, match="no custom food"):
+        g.update_custom_food("zzz", name="x")
+
+
+def test_delete_custom_food(wapi):
+    g, _, client = wapi
+    assert g.delete_custom_food("abc123") is None
+    assert client.calls[-1][:2] == ("DELETE", f"{_N}/customFood/abc123")
+
+
+def test_create_custom_meal(wapi, monkeypatch):
+    g, _, client = wapi
+    _answer_writes(client, monkeypatch, {"customMealId": 303247})
+    g.create_custom_meal(
+        "Breakfast",
+        [
+            {"food_id": "5388", "serving_id": "9", "servings": 2},
+            {"food_id": "abc123", "serving_id": "s1", "source": "garmin"},
+        ],
+    )
+    method, path, kw = client.calls[-1]
+    assert (method, path) == ("PUT", f"{_N}/customMeal")
+    meal = kw["json"]["customMeal"]
+    assert meal["name"] == "Breakfast"
+    assert meal["foods"][0] == {
+        "foodMetaData": {"foodId": "5388", "source": "FATSECRET", **_SETTINGS},
+        "nutritionContent": {"servingId": "9"},
+        "servingQty": 2.0,
+    }
+    assert meal["foods"][1]["foodMetaData"]["source"] == "GARMIN"
+    for foods in (
+        [],
+        [{"food_id": "1"}],
+        [{"food_id": "1", "serving_id": "2", "source": "x"}],
+    ):
+        with pytest.raises(ValueError):
+            g.create_custom_meal("Breakfast", foods)
+
+
+def test_update_custom_meal_renames(wapi):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/customMeal"] = _MEAL
+    g.update_custom_meal(303246, name="Lunch")
+    assert rec.calls[-1][2]["params"] == {"customMealId": 303246}
+    meal = client.calls[-1][2]["json"]["customMeal"]
+    assert meal["name"] == "Lunch"
+    assert meal["customMealId"] == 303246
+    assert meal["foods"] == _MEAL["foods"]
+    with pytest.raises(ValueError, match="nothing"):
+        g.update_custom_meal(303246)
+
+
+def test_log_custom_meal_logs_each_food(wapi):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/customMeal"] = _MEAL
+    g.log_custom_meal("2026-12-04", 11, 303246, meal_time="08:30")
+    method, path, kw = client.calls[-1]
+    assert (method, path) == ("PUT", f"{_N}/food/logs")
+    items = kw["json"]["foodLogItems"]
+    assert [(i["foodId"], i["servingId"], i["servingQty"]) for i in items] == [
+        ("5388", "9", 2.0),
+        ("abc123", "s1", 1),
+    ]
+    assert {i["customMealId"] for i in items} == {303246}
+    assert {i["mealTime"] for i in items} == {"08:30:00"}
+    assert items[1]["source"] == "GARMIN"
+    assert items[1]["regionCode"] == "PT"
+
+
+def test_delete_custom_meal(wapi):
+    g, _, client = wapi
+    g.delete_custom_meal("303246")
+    assert client.calls[-1][:2] == ("DELETE", f"{_N}/customMeal/303246")
+    with pytest.raises(ValueError):
+        g.delete_custom_meal(0)
+
+
+def test_favorites(wapi):
+    g, rec, client = wapi
+    g.get_nutrition_favorites()
+    assert rec.calls[-1][1] == f"{_N}/favorite"
+    g.add_favorite_food(5388, "9", servings=2)
+    method, path, kw = client.calls[-1]
+    assert (method, path) == ("PUT", f"{_N}/favorite/food")
+    assert kw["json"] == {
+        "foodId": "5388",
+        "servingId": "9",
+        "source": "FATSECRET",
+        "servingQty": 2.0,
+        **_SETTINGS,
+    }
+    g.remove_favorite_food("5388")
+    assert client.calls[-1][:2] == ("DELETE", f"{_N}/favorite/food/5388")
+    g.set_custom_meal_favorite(303246, False)
+    assert client.calls[-1][2]["json"] == {"customMealId": 303246, "isFavorite": False}
+    with pytest.raises(ValueError):
+        g.set_custom_meal_favorite(303246, "yes")
+
+
+_MEDIA = {"mediaUuid": "daf04acc-e3a3-441a-b798-16361e657e28"}
+
+
+def test_nutrition_images(wapi, monkeypatch, tmp_path):
+    g, _, client = wapi
+    _answer_writes(client, monkeypatch, _MEDIA)
+    photo = tmp_path / "oats.png"
+    photo.write_bytes(b"\x89PNG")
+    assert g.upload_nutrition_image("custom_food", "abc123", photo) == _MEDIA
+    method, path, kw = client.calls[-1]
+    assert (method, path) == (
+        "POST",
+        f"{_N}/food/upload-image/NUTRITION_CUSTOM_FOOD/abc123",
+    )
+    assert kw["files"]["file"] == ("oats.png", b"\x89PNG", "image/png")
+    g.delete_nutrition_image("CUSTOM_MEAL", 303246)
+    assert client.calls[-1][:2] == (
+        "DELETE",
+        f"{_N}/food/upload-image/NUTRITION_CUSTOM_MEAL/303246",
+    )
+    with pytest.raises(ValueError):
+        g.delete_nutrition_image("activity", 1)
+
+
+def test_log_custom_meal_needs_ids_for_every_food(wapi):
+    import copy
+
+    g, rec, client = wapi
+    meal = copy.deepcopy(_MEAL)
+    meal["foods"][1]["nutritionContents"] = [{}]
+    rec.responses[f"{_N}/customMeal"] = meal
+    with pytest.raises(ValueError, match="serving id"):
+        g.log_custom_meal("2026-12-04", 11, 303246)
+    assert client.calls == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        (_Unreadable(200, "x"), "could not be read"),
+        (_Resp(200), "holds no usable ID"),
+        (_Resp(204), "holds no usable ID"),
+        (_Resp(200, {}), "holds no usable ID"),
+        (_Resp(200, {"foodMetaData": {}, "customMealId": None}), "holds no usable ID"),
+        # IDs the get and delete methods would refuse.
+        (
+            _Resp(200, {"foodMetaData": {"foodId": {"id": 1}}, "customMealId": 0}),
+            "holds no usable ID",
+        ),
+        (
+            _Resp(200, {"foodMetaData": {"foodId": "a/b"}, "customMealId": True}),
+            "holds no usable ID",
+        ),
+    ],
+)
+@pytest.mark.parametrize("what", ["food", "meal"])
+def test_a_create_without_a_readable_answer_says_the_item_was_saved(
+    wapi, monkeypatch, what, answer, says
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, _, client = wapi
+    monkeypatch.setattr(client, "put", lambda *_a, **_kw: answer)
+    with pytest.raises(
+        GarminConnectConnectionError,
+        match=f"accepted the custom {what}, but .*{says}.*Check your custom",
+    ) as info:
+        if what == "food":
+            g.create_custom_food("Porridge", "g", 100, 370)
+        else:
+            g.create_custom_meal("Breakfast", [{"food_id": "5388", "serving_id": "9"}])
+    assert info.value.__notes__ == [
+        f"Garmin accepted the custom {what}: check your custom {what}s before retrying."
+    ]
+
+
+def test_a_custom_food_update_may_answer_with_nothing(wapi):
+    g, rec, _ = wapi
+    rec.responses[f"{_N}/customFood"] = _FOOD
+    assert g.update_custom_food("abc123", name="Oats") is None
+
+
+@pytest.mark.parametrize("what", ["food", "meal"])
+def test_a_custom_item_edit_holds_the_lock_from_read_to_write(wapi, monkeypatch, what):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/customFood"] = _FOOD
+    rec.responses[f"{_N}/customMeal"] = _MEAL
+    events: list[str] = []
+    free_elsewhere = _watch_edit_lock(g, events)
+
+    def connectapi(path, **kwargs):
+        events.append("read")
+        assert not free_elsewhere()
+        return rec.connectapi(path, **kwargs)
+
+    def put(*_a, **_kw):
+        events.append("write")
+        assert not free_elsewhere()
+        return _Resp(204)
+
+    monkeypatch.setattr(g, "connectapi", connectapi)
+    monkeypatch.setattr(client, "put", put)
+    if what == "food":
+        g.update_custom_food("abc123", name="Oats")
+    else:
+        g.update_custom_meal(303246, name="Lunch")
+    # One hold spans the read and the write.
+    assert events == ["lock", "read", "write", "unlock"]
+    assert free_elsewhere()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [_Unreadable(200, "x"), _Resp(204), _Resp(200, {}), _Resp(200, {"mediaUuid": 1.5})],
+)
+def test_a_photo_upload_without_a_usable_answer_says_it_was_saved(
+    wapi, monkeypatch, tmp_path, answer
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, _, client = wapi
+    monkeypatch.setattr(client, "post", lambda *_a, **_kw: answer)
+    photo = tmp_path / "oats.jpg"
+    photo.write_bytes(b"\xff\xd8\xff")
+    with pytest.raises(
+        GarminConnectConnectionError, match="accepted the photo, but"
+    ) as info:
+        g.upload_nutrition_image("custom_food", "abc123", photo)
+    assert info.value.__notes__ == [
+        "Garmin accepted the photo: check the item's photo before retrying."
+    ]
+
+
+@pytest.mark.parametrize(("status", "held"), [(None, True), (503, True), (400, False)])
+@pytest.mark.parametrize("what", ["food", "meal"])
+def test_an_unanswered_custom_item_edit_holds_the_next_one(
+    wapi, monkeypatch, clock, what, status, held
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, rec, client = wapi
+    rec.responses[f"{_N}/customFood"] = _FOOD
+    rec.responses[f"{_N}/customMeal"] = _MEAL
+
+    def edit():
+        if what == "food":
+            g.update_custom_food("abc123", name="Oats")
+        else:
+            g.update_custom_meal(303246, name="Lunch")
+
+    def put(*_a, **_kw):
+        err = GarminConnectConnectionError("no answer")
+        if status is not None:
+            err.response = _Resp(status)
+        raise err
+
+    monkeypatch.setattr(client, "put", put)
+    with pytest.raises(GarminConnectConnectionError, match="no answer"):
+        edit()
+    monkeypatch.setattr(client, "put", lambda *_a, **_kw: _Resp(204))
+    reads = len(rec.calls)
+    if held:
+        with pytest.raises(GarminConnectConnectionError, match="try again in 300 s"):
+            edit()
+        assert len(rec.calls) == reads
+        clock.now += 301
+    edit()
+    assert len(rec.calls) > reads
+
+
+@pytest.mark.parametrize("what", ["food", "meal"])
+def test_a_custom_item_edit_with_an_unreadable_answer_holds_nothing(
+    wapi, monkeypatch, clock, what
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, rec, client = wapi
+    rec.responses[f"{_N}/customFood"] = _FOOD
+    rec.responses[f"{_N}/customMeal"] = _MEAL
+
+    def edit():
+        if what == "food":
+            g.update_custom_food("abc123", name="Oats")
+        else:
+            g.update_custom_meal(303246, name="Lunch")
+
+    monkeypatch.setattr(client, "put", lambda *_a, **_kw: _Unreadable(200, "x"))
+    with pytest.raises(GarminConnectConnectionError, match="could not be read"):
+        edit()
+    # Garmin answered, so the edit is in place and the next one reads it.
+    monkeypatch.setattr(client, "put", lambda *_a, **_kw: _Resp(204))
+    edit()
+
+
+@pytest.mark.parametrize(("status", "noted"), [(None, True), (503, True), (400, False)])
+@pytest.mark.parametrize("what", ["food", "meal"])
+def test_a_create_without_a_definite_answer_may_have_been_saved(
+    wapi, monkeypatch, what, status, noted
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, _, client = wapi
+
+    def put(*_a, **_kw):
+        err = GarminConnectConnectionError("no answer")
+        if status is not None:
+            err.response = _Resp(status)
+        raise err
+
+    monkeypatch.setattr(client, "put", put)
+    with pytest.raises(GarminConnectConnectionError, match="no answer") as info:
+        if what == "food":
+            g.create_custom_food("Porridge", "g", 100, 370)
+        else:
+            g.create_custom_meal("Breakfast", [{"food_id": "5388", "serving_id": "9"}])
+    assert getattr(info.value, "__notes__", []) == (
+        [
+            f"Garmin may have applied the custom {what}: check your custom "
+            f"{what}s before retrying."
+        ]
+        if noted
+        else []
+    )
+
+
+def test_update_custom_food_needs_a_nutrient_dict(wapi):
+    g, _, client = wapi
+    with pytest.raises(ValueError, match="nutrients must be a dict"):
+        g.update_custom_food("abc123", nutrients=[("protein", 5)])
+    assert client.calls == []
+
+
+def test_demo_menus_never_use_the_back_key():
+    # Read the menu from the source, so demo.py (and readchar) aren't imported.
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(
+        (Path(__file__).parent.parent / "demo.py").read_text(encoding="utf-8")
+    )
+    menu = next(
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and getattr(node.targets[0], "id", None) == "menu_categories"
+    )
+    assert isinstance(menu, ast.Dict)
+    for key, category in zip(menu.keys, menu.values, strict=True):
+        assert isinstance(category, ast.Dict)
+        options = next(
+            v
+            for k, v in zip(category.keys, category.values, strict=True)
+            if isinstance(k, ast.Constant) and k.value == "options"
+        )
+        assert isinstance(options, ast.Dict)
+        option_keys = [k.value for k in options.keys if isinstance(k, ast.Constant)]
+        assert len(option_keys) == len(options.keys)
+        assert "q" not in option_keys, getattr(key, "value", key)
+
+
+def test_custom_meal_photo_ids_are_normalised(wapi):
+    g, _, client = wapi
+    g.delete_nutrition_image("custom_meal", " 303246 ")
+    assert client.calls[-1][1] == f"{_N}/food/upload-image/NUTRITION_CUSTOM_MEAL/303246"
+    with pytest.raises(ValueError):
+        g.delete_nutrition_image("custom_meal", -1)
+
+
+def test_log_custom_meal_fills_only_the_missing_locale_field(wapi):
+    import copy
+
+    g, rec, client = wapi
+    meal = copy.deepcopy(_MEAL)
+    meal["foods"][1]["foodMetaData"]["regionCode"] = "US"
+    rec.responses[f"{_N}/customMeal"] = meal
+    rec.responses[f"{_N}/settings/"] = {"languageCode": "pt-PT"}
+    g.log_custom_meal("2026-12-04", 11, 303246)
+    items = client.calls[-1][2]["json"]["foodLogItems"]
+    assert (items[1]["regionCode"], items[1]["languageCode"]) == ("US", "pt-PT")
+
+
+def test_demo_pickers_read_every_page():
+    # Load only the two helpers from the source, so demo.py isn't imported.
+    import ast
+    from pathlib import Path
+    from typing import Any
+
+    tree = ast.parse(
+        (Path(__file__).parent.parent / "demo.py").read_text(encoding="utf-8")
+    )
+    wanted = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name in ("_first_list", "_all_pages")
+    ]
+    namespace: dict = {"Any": Any}
+    exec(compile(ast.Module(wanted, []), "demo.py", "exec"), namespace)  # noqa: S102
+    starts = []
+
+    def fetch(start, limit):
+        starts.append(start)
+        rows = [{"n": i} for i in range(start, min(start + limit, 5))]
+        return {"items": rows, "hasMore": start + limit < 5}
+
+    items = namespace["_all_pages"](fetch, "items", "hasMore", page=2)
+    assert [i["n"] for i in items] == [0, 1, 2, 3, 4]
+    assert starts == [0, 2, 4]
+
+
+def test_unknown_nutrient_keys_of_any_type_are_named(wapi):
+    g, _, client = wapi
+    with pytest.raises(ValueError, match=r"unknown nutrient\(s\) \['42', 'gluten'\]"):
+        g.create_custom_food("Bar", "G", 100, 250, nutrients={"gluten": 1, 42: 0})
     assert client.calls == []
 
 
@@ -2018,3 +2559,77 @@ def test_quick_add_refuses_an_empty_entry(wapi):
     assert len(client.calls) == sent
     g.quick_add_food("2026-12-04", 11, 0, protein=10)
     assert len(client.calls) == sent + 1
+
+
+@pytest.mark.parametrize("bad", [False, 0, "   "])
+def test_custom_food_brand_must_be_a_name_or_empty(wapi, bad):
+    g, _, client = wapi
+    with pytest.raises(ValueError, match="brand_name"):
+        g.create_custom_food("Oats", "g", 100, 380, brand_name=bad)
+    with pytest.raises(ValueError, match="brand_name"):
+        g.update_custom_food("abc123", brand_name=bad)
+    assert client.calls == []
+
+
+def test_update_custom_food_refuses_a_food_read_without_servings(wapi):
+    g, rec, client = wapi
+    from garminconnect import GarminConnectConnectionError
+
+    rec.responses[f"{_N}/customFood"] = {**_FOOD, "nutritionContents": []}
+    with pytest.raises(GarminConnectConnectionError, match="without its servings"):
+        g.update_custom_food("abc123", name="Oats")
+    assert client.calls == []
+
+
+def test_update_custom_food_always_sends_the_food_id(wapi):
+    g, rec, client = wapi
+    meta = {k: v for k, v in _FOOD["foodMetaData"].items() if k != "foodId"}
+    # The food is matched by a top-level id; the PUT must still carry it.
+    rec.responses[f"{_N}/customFood"] = {
+        **_FOOD,
+        "foodId": "abc123",
+        "foodMetaData": meta,
+    }
+    g.update_custom_food("abc123", name="Oats")
+    assert client.calls[-1][2]["json"]["foodMetaData"]["foodId"] == "abc123"
+
+
+def test_meal_foods_refuse_unknown_fields(wapi):
+    g, _, client = wapi
+    with pytest.raises(ValueError, match="servingQty"):
+        g.create_custom_meal(
+            "Lunch", [{"food_id": "5388", "serving_id": "9", "servingQty": 3}]
+        )
+    assert client.calls == []
+
+
+def test_update_custom_meal_refuses_a_locale_without_foods(wapi):
+    g, _, client = wapi
+    with pytest.raises(ValueError, match="only apply with foods"):
+        g.update_custom_meal(303246, name="Lunch", region_code="US")
+    assert client.calls == []
+
+
+@pytest.mark.parametrize("source", [None, "", "OTHER"])
+def test_log_custom_meal_needs_a_known_food_source(wapi, source):
+    import copy
+
+    g, rec, client = wapi
+    meal = copy.deepcopy(_MEAL)
+    meal["foods"][0]["foodMetaData"]["source"] = source
+    rec.responses[f"{_N}/customMeal"] = meal
+    with pytest.raises(ValueError, match="source"):
+        g.log_custom_meal("2026-12-04", 11, 303246)
+    assert client.calls == []
+
+
+def test_log_custom_meal_refuses_a_zero_serving(wapi):
+    import copy
+
+    g, rec, client = wapi
+    meal = copy.deepcopy(_MEAL)
+    meal["foods"][0]["servingQty"] = 0
+    rec.responses[f"{_N}/customMeal"] = meal
+    with pytest.raises(ValueError, match="servingQty"):
+        g.log_custom_meal("2026-12-04", 11, 303246)
+    assert client.calls == []

@@ -1249,6 +1249,75 @@ menu_categories = {
                 "desc": "Calculate goals for 80 kg to 75 kg, 250 g a week (nothing saved)",
                 "key": "calculate_nutrition_goals",
             },
+            "m": {
+                "desc": "Custom foods",
+                "key": "get_custom_foods",
+            },
+            "n": {
+                "desc": "One custom food (interactive)",
+                "key": "get_custom_food",
+            },
+            "o": {
+                "desc": "Create a custom food (interactive)",
+                "key": "create_custom_food",
+            },
+            "p": {
+                "desc": "Change a custom food's calories (interactive)",
+                "key": "update_custom_food",
+            },
+            # Not "q": inside a category, "q" goes back to the main menu.
+            "Q": {
+                "desc": "Delete a custom food (interactive)",
+                "key": "delete_custom_food",
+            },
+            "r": {
+                "desc": "Custom meals",
+                "key": "get_custom_meals",
+            },
+            "s": {
+                "desc": "One custom meal (interactive)",
+                "key": "get_custom_meal",
+            },
+            "t": {
+                "desc": "Create a custom meal from a food search (interactive)",
+                "key": "create_custom_meal",
+            },
+            "u": {
+                "desc": "Rename a custom meal (interactive)",
+                "key": "update_custom_meal",
+            },
+            "v": {
+                "desc": "Delete a custom meal (interactive)",
+                "key": "delete_custom_meal",
+            },
+            "w": {
+                "desc": "Log a custom meal today (interactive)",
+                "key": "log_custom_meal",
+            },
+            "x": {
+                "desc": "Favorite foods and meals",
+                "key": "get_nutrition_favorites",
+            },
+            "y": {
+                "desc": "Add a favorite food (interactive)",
+                "key": "add_favorite_food",
+            },
+            "z": {
+                "desc": "Remove a favorite food (interactive)",
+                "key": "remove_favorite_food",
+            },
+            "A": {
+                "desc": "Star or unstar a custom meal (interactive)",
+                "key": "set_custom_meal_favorite",
+            },
+            "B": {
+                "desc": "Add a photo to a custom food or meal (interactive)",
+                "key": "upload_nutrition_image",
+            },
+            "C": {
+                "desc": "Remove the photo of a custom food or meal (interactive)",
+                "key": "delete_nutrition_image",
+            },
         },
     },
 }
@@ -5555,6 +5624,23 @@ def _first_list(data: Any, key: str) -> list:
     return []
 
 
+def _all_pages(fetch: Any, key: str, more: str, page: int = 50) -> list:
+    """Collect ``data[key]`` from every page of a nutrition list.
+
+    Pages the way the web app does: ``start`` is an item offset, and Garmin
+    sets the ``more`` flag while another page exists. Stops at 500 items so
+    a demo run stays short.
+    """
+    items: list = []
+    while len(items) < 500:
+        data = fetch(start=len(items), limit=page)
+        batch = _first_list(data, key)
+        items.extend(batch)
+        if not batch or not (isinstance(data, dict) and data.get(more)):
+            break
+    return items
+
+
 def _pick_meal(api: Garmin, cdate: str) -> dict | None:
     meals = _first_list(api.get_nutrition_daily_meals(cdate), "meals")
     return _pick(meals, "meal", lambda m: f"{m.get('mealName')} (id {m.get('mealId')})")
@@ -5829,6 +5915,270 @@ def update_nutrition_settings_data(api: Garmin) -> None:
         )
     except Exception as e:
         print(f"❌ Error updating nutrition settings: {e}")
+
+
+def _pick_custom_food(api: Garmin) -> dict | None:
+    foods = _all_pages(api.get_custom_foods, "customFoods", "moreDataAvailable")
+    return _pick(foods, "custom food", _food_label_short)
+
+
+def _food_label_short(food: dict) -> str:
+    meta = food.get("foodMetaData") or {}
+    return f"{meta.get('foodName')} (id {meta.get('foodId')})"
+
+
+def _pick_custom_meal(api: Garmin) -> dict | None:
+    meals = _all_pages(api.get_custom_meals, "customMeals", "hasMore")
+    return _pick(
+        meals,
+        "custom meal",
+        lambda m: (
+            f"{m.get('name')} (id {m.get('customMealId')}, "
+            f"favorite: {m.get('isFavorite')})"
+        ),
+    )
+
+
+def _pick_food_serving(api: Garmin) -> tuple[dict, dict] | None:
+    """Search Garmin's food database and pick a food and one of its servings."""
+    query = input("Food to search for: ").strip()
+    if not query:
+        print("ℹ️ Nothing entered")
+        return None
+    foods = _first_list(api.search_foods(query, limit=10), "results")
+    food = _pick(foods, "food", _food_label_short)
+    if not food:
+        return None
+    serving = _pick(
+        food.get("nutritionContents") or [],
+        "serving",
+        lambda c: (
+            f"{c.get('numberOfUnits')} {c.get('servingUnit')} = {c.get('calories')} kcal"
+        ),
+    )
+    return (food["foodMetaData"], serving) if serving else None
+
+
+def _run(api: Garmin, method: str, *args: Any, **kwargs: Any) -> bool:
+    """Call ``api.<method>`` and show the result; return whether it worked."""
+    shown = ", ".join(
+        [repr(a) for a in args] + [f"{k}={v!r}" for k, v in kwargs.items()]
+    )
+    ok, _ = call_and_display(
+        getattr(api, method),
+        *args,
+        method_name=method,
+        api_call_desc=f"api.{method}({shown})",
+        **kwargs,
+    )
+    return bool(ok)
+
+
+def get_custom_food_data(api: Garmin) -> None:
+    """Show one custom food."""
+    try:
+        food = _pick_custom_food(api)
+        if food:
+            _run(api, "get_custom_food", food["foodMetaData"]["foodId"])
+    except Exception as e:
+        print(f"❌ Error getting custom food: {e}")
+
+
+def create_custom_food_data(api: Garmin) -> None:
+    """Create a custom food with one serving."""
+    try:
+        name = input("Food name: ").strip()
+        if not name:
+            print("ℹ️ Nothing entered")
+            return
+        unit = input("Serving unit [g]: ").strip() or "g"
+        units = float(input("Units per serving [100]: ").strip() or 100)
+        calories = float(input("Calories per serving: ").strip())
+        if _run(api, "create_custom_food", name, unit, units, calories):
+            print("ℹ️ Remove it again with 'Delete a custom food'")
+    except ValueError:
+        print("ℹ️ Not a number")
+    except Exception as e:
+        print(f"❌ Error creating custom food: {e}")
+
+
+def update_custom_food_data(api: Garmin) -> None:
+    """Change the calories of a custom food."""
+    try:
+        food = _pick_custom_food(api)
+        if not food:
+            return
+        calories = float(input("New calories per serving: ").strip())
+        _run(
+            api,
+            "update_custom_food",
+            food["foodMetaData"]["foodId"],
+            nutrients={"calories": calories},
+        )
+    except ValueError:
+        print("ℹ️ Not a number")
+    except Exception as e:
+        print(f"❌ Error updating custom food: {e}")
+
+
+def delete_custom_food_data(api: Garmin) -> None:
+    """Delete one custom food."""
+    try:
+        food = _pick_custom_food(api)
+        if food and input("Delete it? (y/N): ").strip().lower() == "y":
+            _run(api, "delete_custom_food", food["foodMetaData"]["foodId"])
+    except Exception as e:
+        print(f"❌ Error deleting custom food: {e}")
+
+
+def get_custom_meal_data(api: Garmin) -> None:
+    """Show one custom meal."""
+    try:
+        meal = _pick_custom_meal(api)
+        if meal:
+            _run(api, "get_custom_meal", meal["customMealId"])
+    except Exception as e:
+        print(f"❌ Error getting custom meal: {e}")
+
+
+def create_custom_meal_data(api: Garmin) -> None:
+    """Create a custom meal with one food from a search."""
+    try:
+        picked = _pick_food_serving(api)
+        if not picked:
+            return
+        meta, serving = picked
+        name = input("Meal name: ").strip()
+        if not name:
+            print("ℹ️ Nothing entered")
+            return
+        food = {
+            "food_id": meta["foodId"],
+            "serving_id": serving["servingId"],
+            "source": meta.get("source", "FATSECRET"),
+        }
+        if _run(api, "create_custom_meal", name, [food]):
+            print("ℹ️ Remove it again with 'Delete a custom meal'")
+    except Exception as e:
+        print(f"❌ Error creating custom meal: {e}")
+
+
+def update_custom_meal_data(api: Garmin) -> None:
+    """Rename a custom meal."""
+    try:
+        meal = _pick_custom_meal(api)
+        if not meal:
+            return
+        name = input("New name: ").strip()
+        if name:
+            _run(api, "update_custom_meal", meal["customMealId"], name=name)
+    except Exception as e:
+        print(f"❌ Error renaming custom meal: {e}")
+
+
+def delete_custom_meal_data(api: Garmin) -> None:
+    """Delete one custom meal."""
+    try:
+        meal = _pick_custom_meal(api)
+        if meal and input("Delete it? (y/N): ").strip().lower() == "y":
+            _run(api, "delete_custom_meal", meal["customMealId"])
+    except Exception as e:
+        print(f"❌ Error deleting custom meal: {e}")
+
+
+def log_custom_meal_data(api: Garmin) -> None:
+    """Log every food of a custom meal to a meal of today."""
+    cdate = _today()
+    try:
+        custom = _pick_custom_meal(api)
+        meal = _pick_meal(api, cdate) if custom else None
+        if meal and _run(
+            api, "log_custom_meal", cdate, meal["mealId"], custom["customMealId"]
+        ):
+            print(
+                "ℹ️ Each food is logged separately; remove them with 'Remove a logged food'"
+            )
+    except Exception as e:
+        print(f"❌ Error logging custom meal: {e}")
+
+
+def add_favorite_food_data(api: Garmin) -> None:
+    """Search for a food and mark it as a favorite."""
+    try:
+        picked = _pick_food_serving(api)
+        if picked:
+            meta, serving = picked
+            _run(
+                api,
+                "add_favorite_food",
+                meta["foodId"],
+                serving["servingId"],
+                meta.get("source", "FATSECRET"),
+            )
+    except Exception as e:
+        print(f"❌ Error adding favorite food: {e}")
+
+
+def remove_favorite_food_data(api: Garmin) -> None:
+    """Unmark one favorite food."""
+    try:
+        items = _all_pages(api.get_nutrition_favorites, "consumables", "hasMore")
+        foods = [i for i in items if i.get("foodMetaData")]
+        food = _pick(foods, "favorite food", _food_label_short)
+        if food:
+            _run(api, "remove_favorite_food", food["foodMetaData"]["foodId"])
+    except Exception as e:
+        print(f"❌ Error removing favorite food: {e}")
+
+
+def set_custom_meal_favorite_data(api: Garmin) -> None:
+    """Star a custom meal, or unstar it if it is starred."""
+    try:
+        meal = _pick_custom_meal(api)
+        if meal:
+            _run(
+                api,
+                "set_custom_meal_favorite",
+                meal["customMealId"],
+                not meal.get("isFavorite"),
+            )
+    except Exception as e:
+        print(f"❌ Error setting custom meal favorite: {e}")
+
+
+def _pick_photo_item(api: Garmin) -> tuple[str, str] | None:
+    kind = input("Custom food or meal? (f/m): ").strip().lower()
+    if kind == "f":
+        food = _pick_custom_food(api)
+        return ("custom_food", food["foodMetaData"]["foodId"]) if food else None
+    if kind == "m":
+        meal = _pick_custom_meal(api)
+        return ("custom_meal", str(meal["customMealId"])) if meal else None
+    print("Cancelled")
+    return None
+
+
+def upload_nutrition_image_data(api: Garmin) -> None:
+    """Add a photo to a custom food or custom meal."""
+    try:
+        item = _pick_photo_item(api)
+        if not item:
+            return
+        image_path = input("Photo (.jpg, .jpeg or .png): ").strip()
+        if image_path:
+            _run(api, "upload_nutrition_image", *item, image_path)
+    except Exception as e:
+        print(f"❌ Error uploading photo: {e}")
+
+
+def delete_nutrition_image_data(api: Garmin) -> None:
+    """Remove the photo of a custom food or custom meal."""
+    try:
+        item = _pick_photo_item(api)
+        if item:
+            _run(api, "delete_nutrition_image", *item)
+    except Exception as e:
+        print(f"❌ Error removing photo: {e}")
 
 
 def get_micronutrient_guidance_data(api: Garmin) -> None:
@@ -7526,6 +7876,23 @@ def execute_api_call(api: Garmin, key: str) -> None:
                     "activity_level": "MODERATELY_ACTIVE",
                 },
             ),
+            "get_custom_foods": _web(api, "get_custom_foods"),
+            "get_custom_food": lambda: get_custom_food_data(api),
+            "create_custom_food": lambda: create_custom_food_data(api),
+            "update_custom_food": lambda: update_custom_food_data(api),
+            "delete_custom_food": lambda: delete_custom_food_data(api),
+            "get_custom_meals": _web(api, "get_custom_meals"),
+            "get_custom_meal": lambda: get_custom_meal_data(api),
+            "create_custom_meal": lambda: create_custom_meal_data(api),
+            "update_custom_meal": lambda: update_custom_meal_data(api),
+            "delete_custom_meal": lambda: delete_custom_meal_data(api),
+            "log_custom_meal": lambda: log_custom_meal_data(api),
+            "get_nutrition_favorites": _web(api, "get_nutrition_favorites"),
+            "add_favorite_food": lambda: add_favorite_food_data(api),
+            "remove_favorite_food": lambda: remove_favorite_food_data(api),
+            "set_custom_meal_favorite": lambda: set_custom_meal_favorite_data(api),
+            "upload_nutrition_image": lambda: upload_nutrition_image_data(api),
+            "delete_nutrition_image": lambda: delete_nutrition_image_data(api),
         }
 
         if key in api_methods:
