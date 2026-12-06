@@ -131,6 +131,24 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_sleep_scores_daily(start, end)` | `GET /sleep-service/stats/daily/sleep/score/{start}/{end}` | Garmin answers 400 for dates more than 85 days apart, so longer ranges are read in 84-day pieces. Days without a scored night are left out. | yes (empty) |
 | `get_sleep_scores_weekly(end=None, weeks=52)` | `GET /sleep-service/stats/weekly/sleep/score/{end}/{weeks}` | `weeks` is 1 to 52; Garmin answers 400 above that. Weeks without a scored night are left out. | yes (empty) |
 
+## Lifestyle logging (`lifestylelogging-service`)
+
+Lifestyle logging has no web app page; these requests come from the Garmin
+Connect mobile app. Each was checked live through this library on a test
+account and read back.
+
+| Method | Request | Notes | Verified |
+|---|---|---|---|
+| `get_lifestyle_behaviors(cdate)` | `GET /lifestylelogging-service/behaviours/{date}` | Built-in and custom behaviors: `behaviourId`, `name`, `category`, `measurementType` (`NONE` yes/no, `QUANTITY` count), `subTypes`, `tracked`. | yes |
+| `set_tracked_lifestyle_behaviors(behavior_ids, cdate=None)` | `PUT /lifestylelogging-service/trackedBehaviours` with `{"trackedBehaviours": [ids], "calendarDate", "userProfilePk"}` | Replaces the whole list; `[]` untracks all. `userProfilePk` is the account's profile id. Logs only appear for behaviors tracked on that date. | yes |
+| `log_lifestyle_behavior(behavior_id, cdate, logged=True, amount=None, sub_type_amounts=None)` | `PUT /lifestylelogging-service/dailyLog/{behaviourId}/{date}` with `{"logStatus": "YES"\|"NO", "updateTimestamp"[, "details"]}` | `details` is `[{"amount"}]` or `[{"subTypeId", "subTypeName", "amount"}]`; Garmin rejects amounts outside 1-25 (400). 204. | yes |
+| `clear_lifestyle_behavior_log(behavior_id, cdate)` | `DELETE /lifestylelogging-service/dailyLog/{behaviourId}/{date}` | 204. | yes |
+| `create_lifestyle_behaviors(behaviors)` | `POST /lifestylelogging-service/behaviours/batch` with `[{"name", "measurementType", "sleepRelated"}]` | Created untracked, category `CUSTOM` or `CUSTOM_SLEEP_RELATED`. | yes |
+| `update_lifestyle_behavior(behavior_id, *, name=None, measurement_type=None, sleep_related=None)` | `PUT /lifestylelogging-service/behaviours/{behaviourId}` with `{"measurementType", "name", "sleepRelated"}` | Custom behaviors only; editing a built-in one was not tried. | yes |
+| `delete_lifestyle_behaviors(behavior_ids)` | `DELETE /lifestylelogging-service/behaviours/batchDelete` with `{"ids": [...]}` | 204. Only custom behaviors: the ids are checked first and a built-in one raises `ValueError`. | yes |
+| `get_lifestyle_auto_logging()` | `GET /userpreference-service/lifestyle.auto-logging.enabled` | `{"key", "value"}`; `value` is null until set. | yes |
+| `set_lifestyle_auto_logging(enabled)` | `PUT /userpreference-service/lifestyle.auto-logging.enabled` with `{"key": "lifestyle.auto-logging.enabled", "value": "true"\|"false"}` | Logs the exercise behaviors from recorded activities; the setting was saved, the auto-logging itself was not observed. | yes (effect not observed) |
+
 ## Health Snapshot (`wellnessactivity-service`)
 
 | Method | Request | Notes | Verified |
@@ -435,8 +453,9 @@ leaderboards, inbox/newsfeed, ad-hoc challenge invites, profile image upload,
 Office 365 calendar sync, Fitbit import, dive/golf specifics, device-synced
 animals (`animal-service/animal`, empty on an account without a dog-capable
 watch, so unverified), the
-Index scale set-up (`weightscale-service`), dashboard layout (`userfocus-service`) and UI
-preferences (`userpreference-service`). Open an issue if you need one of them.
+Index scale set-up (`weightscale-service`), dashboard layout (`userfocus-service`)
+and UI preferences (`userpreference-service`, apart from lifestyle
+auto-logging). Open an issue if you need one of them.
 
 The GraphQL gateway operations the dashboard uses are listed in
 [graphql_operations.md](graphql_operations.md).
