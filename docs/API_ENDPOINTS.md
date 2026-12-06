@@ -62,6 +62,7 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_power_curve(start, end, sport="cycling")` | `GET /fitnessstats-service/powerCurve?startDate&endDate&sport` | | yes (empty) |
 | `get_available_metrics(start, end, activity_types=None)` | `GET /fitnessstats-service/activity/availableMetrics?startDate&endDate[&activityType]` | Which metrics `get_progress_summary_between_dates` can return. | yes |
 | `get_one_rep_max(cdate=None, exercise_type=None)` | `GET /fitnessstats-service/vbt-stats/one-rep-max[/{exerciseType}]/current/{date}` | | yes (empty) |
+| `get_exercise_stats(start, end, aggregation="daily", activity_type="strength_training")` | `GET /fitnessstats-service/fitnessstats/activity/exercises/{daily\|monthly}/{activityType}?startDate&endDate` | From the mobile app: per day or month, `exerciseSummaries` with `category`, `subCategory`, `totalSets`, `totalReps`, `totalVolume`, `maxWeight`. Ranges over a year were accepted. | yes |
 | `get_one_rep_max_history(exercise_type, start, end, aggregation="daily")` | `GET /fitnessstats-service/vbt-stats/one-rep-max/{exerciseType}/{daily\|monthly}?startDate&endDate` | 404 when the exercise has no data. | no |
 | `get_fitness_age_details(cdate=None)` | `GET /fitnessage-service/fitnessage/v2/{date}` | Components and achievable fitness age. | yes |
 | `get_fitness_age_daily(start, end)` | `GET /fitnessage-service/stats/daily/{start}/{end}` | | yes |
