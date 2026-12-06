@@ -383,6 +383,9 @@ class GarminBase:
         self.garmin_connect_health_snapshot_url = "/wellnessactivity-service/activity"
         self.garmin_connect_nutrition_url = "/nutrition-service"
         self.garmin_connect_blood_pressure_url = "/bloodpressure-service/bloodpressure"
+        self.garmin_connect_health_status_url = (
+            "/healthstatus-service/healthstatus/summary"
+        )
         self.garmin_connect_goal_service_url = "/goal-service/goal"
         self.garmin_connect_badge_url = "/badge-service/badge"
         self.garmin_connect_badge_challenge_url = "/badgechallenge-service"

@@ -357,6 +357,58 @@ class HealthMixin(GarminBase):
 
         return self.connectapi(url)
 
+    def get_body_battery_message(self) -> dict[str, Any]:
+        """Return the data behind today's Body Battery message in the app.
+
+        GET /wellness-service/wellness/bodyBattery/messagingToday. The
+        endpoint takes no date and always answers for today. The response has ``calendarDate``,
+        ``deltaValue`` (the change), ``timeOfDay``, the start and end of the
+        period it covers and ``confirmedTotalSleepSeconds``; the fields are
+        null when there is nothing to report.
+        """
+        url = f"{self.garmin_connect_wellness_url}/bodyBattery/messagingToday"
+        logger.debug("Requesting today's body battery message")
+        return self.connectapi(url)
+
+    def get_health_status(self, cdate: str | None = None) -> dict[str, Any]:
+        """Return Health Status for a day (default today).
+
+        GET /healthstatus-service/healthstatus/summary/{date}: the overnight
+        metrics Garmin compares with the user's baseline, as on the Health
+        Status page. Empty dict when the day has no Health Status (Garmin
+        answers 204).
+        """
+        cdate = self._date_or_today(cdate)
+        url = f"{self.garmin_connect_health_status_url}/{cdate}"
+        logger.debug("Requesting health status")
+        return self.connectapi(url)
+
+    def get_health_status_range(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Return Health Status summaries for each day in a date range.
+
+        GET /healthstatus-service/healthstatus/summary/{start}/{end}. The
+        list is empty when the range has no Health Status.
+        """
+        start, end = _validate_date_range(start, end)
+        url = f"{self.garmin_connect_health_status_url}/{start}/{end}"
+        logger.debug("Requesting health status range")
+        return self.connectapi(url)
+
+    def get_manual_stress_levels(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Return the stress levels the user logged by hand in a date range.
+
+        GET /metrics-service/metrics/manualstresslevel/daily/{start}/{end}.
+        Each entry has ``calendarDate`` and ``manualStressLevel``. The list
+        is empty when nothing was logged in the range.
+        """
+        start, end = _validate_date_range(start, end)
+        url = (
+            f"{self.garmin_connect_metrics_base_url}/manualstresslevel/daily/"
+            f"{start}/{end}"
+        )
+        logger.debug("Requesting manual stress levels")
+        return self.connectapi(url)
+
     def add_hydration_data(
         self,
         value_in_ml: float,

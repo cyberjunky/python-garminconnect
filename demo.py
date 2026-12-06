@@ -266,6 +266,23 @@ menu_categories = {
                 "desc": "Change sleep start and end of a night (interactive)",
                 "key": "set_sleep_window",
             },
+            "m": {"desc": "Health Status for today", "key": "get_health_status"},
+            "n": {
+                "desc": "Health Status, last 30 days",
+                "key": "get_health_status_range",
+            },
+            "o": {
+                "desc": "Body Battery message for today",
+                "key": "get_body_battery_message",
+            },
+            "p": {
+                "desc": "Stress levels logged by hand, last 30 days",
+                "key": "get_manual_stress_levels",
+            },
+            "r": {
+                "desc": "Blood pressure categories",
+                "key": "get_blood_pressure_categories",
+            },
             "w": {"desc": "Set a sleep note (interactive)", "key": "set_sleep_note"},
             "x": {
                 "desc": "Delete a sleep note (interactive)",
@@ -515,10 +532,18 @@ menu_categories = {
             },
             "t": {"desc": "One-rep-max estimates (strength)", "key": "get_one_rep_max"},
             "u": {
+                "desc": "Earliest and latest stamina curve, last 30 days",
+                "key": "get_stamina_curve_change",
+            },
+            "v": {
+                "desc": "Strength totals per exercise and day, last 30 days",
+                "key": "get_exercise_stats",
+            },
+            "w": {
                 "desc": "Daily sleep scores, last 30 days",
                 "key": "get_sleep_scores_daily",
             },
-            "v": {
+            "x": {
                 "desc": "Weekly sleep scores, last 12 weeks",
                 "key": "get_sleep_scores_weekly",
             },
@@ -739,6 +764,10 @@ menu_categories = {
             "n": {
                 "desc": "Set a daily goal: intensity minutes, floors, hydration (interactive)",
                 "key": "set_daily_goal",
+            },
+            "o": {
+                "desc": "Pushes goal (device vs user, wheelchair mode)",
+                "key": "get_pushes_goal",
             },
         },
     },
@@ -1065,6 +1094,30 @@ menu_categories = {
             "c": {
                 "desc": "Convert latest activity to a course (not saved)",
                 "key": "convert_activity_to_course",
+            },
+            "d": {
+                "desc": "Full-resolution track of latest activity",
+                "key": "get_activity_polyline_full_resolution",
+            },
+            "e": {
+                "desc": "Time in each bike gear, latest activity",
+                "key": "get_activity_time_in_gear",
+            },
+            "f": {
+                "desc": "Time in stamina zones by speed, latest activity",
+                "key": "get_activity_stamina_time_in_zones",
+            },
+            "g": {
+                "desc": "Connect IQ data fields of latest activity",
+                "key": "get_activity_connect_iq_fields",
+            },
+            "h": {
+                "desc": "Workouts linked to latest activity",
+                "key": "get_activity_workouts",
+            },
+            "i": {
+                "desc": "Activity type for FIT sport 1, sub-sport 0",
+                "key": "get_activity_type_for_fit_sport",
             },
         },
     },
@@ -6704,6 +6757,9 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 api, "get_available_metrics", lambda: (_month_ago(), _today())
             ),
             "get_one_rep_max": _web(api, "get_one_rep_max"),
+            "get_exercise_stats": _web(
+                api, "get_exercise_stats", lambda: (_month_ago(), _today())
+            ),
             "get_glucose_data": _web(api, "get_glucose_data", lambda: (_today(),)),
             "get_daily_stats": _web(
                 api, "get_daily_stats", lambda: (_week_ago(), _today(), "STEPS")
@@ -6781,6 +6837,19 @@ def execute_api_call(api: Garmin, key: str) -> None:
             ),
             "get_weekly_weight": _web(api, "get_weekly_weight"),
             "get_blood_pressure_day": _web(api, "get_blood_pressure_day"),
+            "get_blood_pressure_categories": _web(api, "get_blood_pressure_categories"),
+            "get_health_status": _web(api, "get_health_status"),
+            "get_health_status_range": _web(
+                api, "get_health_status_range", lambda: (_month_ago(), _today())
+            ),
+            "get_body_battery_message": _web(api, "get_body_battery_message"),
+            "get_manual_stress_levels": _web(
+                api, "get_manual_stress_levels", lambda: (_month_ago(), _today())
+            ),
+            "get_stamina_curve_change": _web(
+                api, "get_stamina_curve_change", lambda: (_month_ago(), _today())
+            ),
+            "get_pushes_goal": _web(api, "get_pushes_goal"),
             "get_ecg_daily": _web(
                 api, "get_ecg_daily", lambda: (_month_ago(), _today())
             ),
@@ -6865,6 +6934,30 @@ def execute_api_call(api: Garmin, key: str) -> None:
             ),
             "get_activity_segments": _web(
                 api, "get_activity_segments", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_polyline_full_resolution": _web(
+                api,
+                "get_activity_polyline_full_resolution",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_activity_time_in_gear": _web(
+                api, "get_activity_time_in_gear", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_stamina_time_in_zones": _web(
+                api,
+                "get_activity_stamina_time_in_zones",
+                lambda: (_latest_activity_id(api), "speed"),
+            ),
+            "get_activity_connect_iq_fields": _web(
+                api,
+                "get_activity_connect_iq_fields",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_activity_workouts": _web(
+                api, "get_activity_workouts", lambda: (_latest_activity_id(api),)
+            ),
+            "get_activity_type_for_fit_sport": _web(
+                api, "get_activity_type_for_fit_sport", lambda: (1, 0)
             ),
             "get_personal_records_for_activity": _web(
                 api,

@@ -786,6 +786,247 @@ def test_upload_dog_photo_sends_photo_part(writer, monkeypatch, tmp_path):
         g.upload_dog_photo(4242, str(photo))
 
 
+# --- Strength totals per exercise ----------------------------------------------
+
+_EXERCISES = "/fitnessstats-service/fitnessstats/activity/exercises"
+
+
+@pytest.mark.parametrize(
+    ("args", "path"),
+    [
+        ((), f"{_EXERCISES}/daily/strength_training"),
+        (("monthly",), f"{_EXERCISES}/monthly/strength_training"),
+        (("daily", "HIIT"), f"{_EXERCISES}/daily/hiit"),
+        (("monthly", " strength_training "), f"{_EXERCISES}/monthly/strength_training"),
+    ],
+)
+def test_exercise_stats_sends_the_app_request(api, args, path):
+    g, rec = api
+    rec.result = [{"calendarDate": "2026-10-01", "exerciseSummaries": []}]
+    assert g.get_exercise_stats("2026-09-16", "2026-10-16", *args) == rec.result
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == {"startDate": "2026-09-16", "endDate": "2026-10-16"}
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (("2026-10-16", "2026-09-16"), "after"),
+        (("16-09-2026", "2026-10-16"), "cdate|start|format|YYYY"),
+        (("2026-09-16", "2026-10-16", "weekly"), "aggregation must be one of"),
+        (("2026-09-16", "2026-10-16", "daily", "../x"), "letters and underscores"),
+        (("2026-09-16", "2026-10-16", "daily", "hiit2"), "letters and underscores"),
+        (("2026-09-16", "2026-10-16", "daily", ""), "non-empty"),
+    ],
+)
+def test_exercise_stats_rejects_bad_arguments(api, args, message):
+    g, rec = api
+    with pytest.raises(ValueError, match=message):
+        g.get_exercise_stats(*args)
+
+# --- Activity details and dives ----------------------------------------------
+
+_ACT = "/activity-service/activity"
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "kwargs", "path", "params"),
+    [
+        (
+            "get_activity_polyline_full_resolution",
+            (123,),
+            {},
+            f"{_ACT}/123/polyline/full-resolution",
+            None,
+        ),
+        ("get_activity_time_in_gear", ("123",), {}, f"{_ACT}/123/timeInGear", None),
+        (
+            "get_activity_stamina_time_in_zones",
+            (123,),
+            {},
+            f"{_ACT}/123/stamina-time-in-zones/speed",
+            None,
+        ),
+        (
+            "get_activity_stamina_time_in_zones",
+            (123, "power"),
+            {},
+            f"{_ACT}/123/stamina-time-in-zones/power",
+            None,
+        ),
+        (
+            "get_activity_connect_iq_fields",
+            (123,),
+            {},
+            f"{_ACT}/123/connectIQDisplayInfo",
+            None,
+        ),
+        ("get_activity_workouts", (123,), {}, f"{_ACT}/123/workouts", None),
+        ("get_activity_type_for_fit_sport", (1,), {}, f"{_ACT}/activityType/1/0", None),
+        (
+            "get_activity_type_for_fit_sport",
+            (2, 7),
+            {},
+            f"{_ACT}/activityType/2/7",
+            None,
+        ),
+    ],
+)
+def test_activity_detail_reads_send_the_app_request(
+    api, method, args, kwargs, path, params
+):
+    g, rec = api
+    rec.result = {"ok": True}
+    assert getattr(g, method)(*args, **kwargs) == {"ok": True}
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == params
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_activity_polyline_full_resolution",
+        "get_activity_time_in_gear",
+        "get_activity_stamina_time_in_zones",
+        "get_activity_connect_iq_fields",
+        "get_activity_workouts",
+    ],
+)
+@pytest.mark.parametrize("bad", [0, -1, "../1", "12a", 1.5, None])
+def test_activity_detail_reads_reject_bad_ids(api, method, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(bad)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (
+            lambda g: g.get_activity_stamina_time_in_zones(1, "heart"),
+            "metric must be one of",
+        ),
+        (lambda g: g.get_activity_type_for_fit_sport(-1), "sport"),
+        (lambda g: g.get_activity_type_for_fit_sport(1, -1), "sub_sport"),
+        (lambda g: g.get_activity_type_for_fit_sport("1"), "sport"),
+    ],
+)
+def test_activity_detail_reads_reject_bad_arguments(api, call, message):
+    g, rec = api
+    with pytest.raises(ValueError, match=message):
+        call(g)
+    assert rec.calls == []
+
+
+# --- Health Status and other health reads ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "path", "params"),
+    [
+        (
+            "get_health_status",
+            ("2026-10-15",),
+            "/healthstatus-service/healthstatus/summary/2026-10-15",
+            None,
+        ),
+        (
+            "get_health_status",
+            (),
+            "/healthstatus-service/healthstatus/summary/2026-10-16",
+            None,
+        ),
+        (
+            "get_health_status_range",
+            ("2026-10-01", "2026-10-16"),
+            "/healthstatus-service/healthstatus/summary/2026-10-01/2026-10-16",
+            None,
+        ),
+        (
+            "get_body_battery_message",
+            (),
+            "/wellness-service/wellness/bodyBattery/messagingToday",
+            None,
+        ),
+        (
+            "get_manual_stress_levels",
+            ("2026-10-01", "2026-10-16"),
+            "/metrics-service/metrics/manualstresslevel/daily/2026-10-01/2026-10-16",
+            None,
+        ),
+        (
+            "get_stamina_curve_change",
+            ("2026-10-01", "2026-10-16"),
+            "/metrics-service/metrics/stamina-curve/earliest-and-latest",
+            {"startDate": "2026-10-01", "endDate": "2026-10-16"},
+        ),
+        (
+            "get_blood_pressure_categories",
+            (),
+            "/bloodpressure-service/bloodpressure/category/level",
+            None,
+        ),
+        (
+            "get_pushes_goal",
+            (),
+            "/wellness-service/wellness/wellness-goals/consolidated/pushes/2026-10-16",
+            None,
+        ),
+        (
+            "get_pushes_goal",
+            ("2026-10-02",),
+            "/wellness-service/wellness/wellness-goals/consolidated/pushes/2026-10-02",
+            None,
+        ),
+    ],
+)
+def test_health_reads_send_the_app_request(api, method, args, path, params):
+    g, rec = api
+    rec.result = {"ok": True}
+    assert getattr(g, method)(*args) == {"ok": True}
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == params
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_health_status_range",
+        "get_manual_stress_levels",
+        "get_stamina_curve_change",
+    ],
+)
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-10-16", "2026-10-01"),
+        ("2026-13-01", "2026-10-16"),
+        ("2026-10-01", "../x"),
+        ("2026-10-01", None),
+    ],
+)
+def test_health_range_reads_reject_bad_dates(api, method, start, end):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(start, end)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
+    "method", ["get_health_status", "get_pushes_goal"]
+)
+@pytest.mark.parametrize("bad", ["2026-02-30", "16-10-2026", "2026-10-16/x", 20261016])
+def test_health_day_reads_reject_bad_dates(api, method, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(bad)
+    assert rec.calls == []
+
+
 def test_sleep_note_set_and_delete(writer):
     g, calls = writer
     assert g.set_sleep_note("2026-11-25", "Late coffee") == {"userNote": "Late coffee"}

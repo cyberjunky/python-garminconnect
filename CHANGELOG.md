@@ -11,14 +11,29 @@ page.
 
 ### Added
 
-- **Sleep notes can be written**: `set_sleep_note(cdate, note)` and `delete_sleep_note(cdate)` set and remove the note on a day's sleep (`PUT`/`DELETE /sleep-service/sleep/dailySleep/{date}/note`), as the web app's sleep page does. Read the note back from `get_sleep_data(cdate)["dailySleepDTO"]["userNote"]`. Both were checked live by reading the day back.
-- **A night of sleep can be added to a day without one**: `create_sleep_window(cdate, sleep_start, sleep_end)` sends the web app's "Add sleep" request. It refuses a day that already has sleep, because Garmin would silently replace it, possibly a night recorded by a watch.
-- **Naps can be added, moved and deleted**: `add_nap()`, `set_nap_window()` and `delete_nap()`, with the requests the web app's nap dialog sends. Garmin only takes a nap that ends today and lasts 5 minutes to 3 hours.
-- **Sleep scores per day and per week**: `get_sleep_scores_daily(start, end)`, which reads ranges over 85 days in pieces, and `get_sleep_scores_weekly(end, weeks)` for up to 52 weeks.
+- **Strength progress per exercise**: new `get_exercise_stats()` returns, per day or per month, the sets, reps, volume and heaviest weight of each exercise in your strength workouts (or another set-based activity type such as HIIT). It is the request behind the strength reports of the Garmin Connect mobile app, tested live on a test account. (#504)
+
+- **Activity details from the Garmin Connect app**: new `get_activity_polyline_full_resolution()` (every recorded track point with its time), `get_activity_time_in_gear()` (time in each bike gear with electronic shifting), `get_activity_stamina_time_in_zones()` (time in stamina zones by speed or power), `get_activity_connect_iq_fields()` (Connect IQ data fields recorded with an activity), `get_activity_workouts()` (workouts linked to an activity) and `get_activity_type_for_fit_sport()` (the Connect activity type for a FIT sport and sub-sport). All are read-only and in `demo.py`. (#502)
+
+- **Health Status and other health reads from the Garmin Connect app**: new `get_health_status()` and `get_health_status_range()` return Health Status, the overnight metrics Garmin compares with your baseline, for one day or each day in a range. Also new: `get_body_battery_message()` (the data behind today's Body Battery message), `get_manual_stress_levels()` (stress levels logged by hand), `get_blood_pressure_categories()` (the limits Garmin uses to classify readings, per country), `get_stamina_curve_change()` (the earliest and latest stamina curve in a range) and `get_pushes_goal()` (the wheelchair pushes goal for a day). All are read-only, checked live on a test account, and in `demo.py`. (#500)
+
+- **Sleep notes can be written**: `set_sleep_note(cdate, note)` and `delete_sleep_note(cdate)` set and remove the note on a day's sleep (`PUT`/`DELETE /sleep-service/sleep/dailySleep/{date}/note`), as the web app's sleep page does. Read the note back from `get_sleep_data(cdate)["dailySleepDTO"]["userNote"]`. Both were checked live by reading the day back. (#494)
+
+- **A night of sleep can be added to a day without one**: `create_sleep_window(cdate, sleep_start, sleep_end)` sends the web app's "Add sleep" request. It refuses a day that already has sleep, because Garmin would silently replace it, possibly a night recorded by a watch. (#494)
+
+- **Naps can be added, moved and deleted**: `add_nap()`, `set_nap_window()` and `delete_nap()`, with the requests the web app's nap dialog sends. Garmin only takes a nap that ends today and lasts 5 minutes to 3 hours. (#494)
+
+- **Sleep scores per day and per week**: `get_sleep_scores_daily(start, end)`, which reads ranges over 85 days in pieces, and `get_sleep_scores_weekly(end, weeks)` for up to 52 weeks. (#494)
 
 ### Changed
 
-- `set_sleep_window()` now refuses a window of 24 hours or more and a `cdate` that is not the date of `sleep_end` (the day you woke up, in that datetime's timezone), before sending anything. The local timestamps it sends are now in the timezone of your Garmin profile; Garmin recalculated them from that timezone already, so what Garmin shows does not change.
+- `set_sleep_window()` now refuses a window of 24 hours or more and a `cdate` that is not the date of `sleep_end` (the day you woke up, in that datetime's timezone), before sending anything. The local timestamps it sends are now in the timezone of your Garmin profile; Garmin recalculated them from that timezone already, so what Garmin shows does not change. (#494)
+
+### Fixed
+
+- **Strength workout weights are sent in kilograms**: `create_strength_exercise_step()` and `create_strength_timed_step()` multiplied `weight_kg` by 1000 before sending it, so a 120 kg target showed as 120,000 kg in Garmin Connect. Workout templates take `weightValue` in the unit named by `weightUnit`, so the value is now sent as is. Completed-activity exercise sets still report weight in grams. Tested live by uploading a workout and reading it back. (#505)
+
+- **`example.py` no longer crashes on a day without data**: Garmin sends the summary keys with null values on such a day, so printing the calories raised `TypeError`. Missing values now print as 0 and a missing resting heart rate as n/a. The example also takes "today" from the Garmin profile's timezone (`api.today()`), like the library does, instead of the machine's date. (#495)
 
 ## [0.3.21] - 2026-11-28
 
