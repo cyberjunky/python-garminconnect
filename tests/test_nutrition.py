@@ -1980,3 +1980,31 @@ def test_update_nutrition_meals_checks_times_before_reading(wapi):
     with pytest.raises(ValueError, match="HH:MM"):
         g.update_nutrition_meals("2026-12-04", {11: {"startTime": "25:99"}})
     assert (len(rec.calls), len(client.calls)) == (reads, sent)
+
+
+def test_delete_food_logs_refuses_an_id_not_on_that_day(wapi):
+    g, _, client = wapi
+    sent = len(client.calls)
+    with pytest.raises(ValueError):
+        g.delete_food_logs("2026-12-04", ["aaa111", "zzz999"])
+    assert len(client.calls) == sent
+
+
+def test_a_same_day_move_needs_a_target(wapi):
+    g, rec, client = wapi
+    reads, sent = len(rec.calls), len(client.calls)
+    with pytest.raises(ValueError, match="same day"):
+        g.move_food_logs("2026-12-04", "2026-12-04", "aaa111")
+    assert (len(rec.calls), len(client.calls)) == (reads, sent)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"target_meal_id": "../1"}, {"target_meal_id": True}, {"target_meal_time": "9"}],
+)
+def test_copy_checks_the_target_before_reading(wapi, kwargs):
+    g, rec, client = wapi
+    reads, sent = len(rec.calls), len(client.calls)
+    with pytest.raises(ValueError):
+        g.copy_food_logs("2026-12-04", "2026-12-05", "aaa111", **kwargs)
+    assert (len(rec.calls), len(client.calls)) == (reads, sent)

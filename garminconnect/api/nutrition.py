@@ -889,13 +889,20 @@ class NutritionMixin(GarminBase):
 
         DELETE /nutrition-service/food/logs/{date} with ``{"logIds": [...]}``,
         as the web app sends it. ``log_ids`` are the ``logId`` values from
-        :meth:`get_nutrition_daily_food_log`.
+        :meth:`get_nutrition_daily_food_log`; the day's log is read first, and
+        ``ValueError`` is raised (and nothing deleted) if one isn't on it.
         """
         cdate = _validate_date_format(cdate, "cdate")
-        body = {"logIds": _log_ids(log_ids)}
+        ids = _log_ids(log_ids)
         url = f"{self.garmin_connect_nutrition_daily_food_logs}/{cdate}"
-        logger.debug("Deleting %d logged food(s) on %s", len(body["logIds"]), cdate)
-        return self._json_or_none(self.client.delete("connectapi", url, json=body))
+        with self._edit_lock():
+            self._check_settled("food log")
+            # Refuses ids that aren't on that day's log before deleting any.
+            self._food_log_items(cdate, ids)
+            logger.debug("Deleting %d logged food(s) on %s", len(ids), cdate)
+            with self._sending(f"the food log delete on {cdate}", "the day's log"):
+                resp = self.client.delete("connectapi", url, json={"logIds": ids})
+        return self._json_or_none(resp)
 
     def quick_add_food(
         self,
@@ -956,6 +963,11 @@ class NutritionMixin(GarminBase):
         target_meal_time: str | time | None,
     ) -> Any:
         ids = _log_ids(log_ids)
+        # Checked before anything is read.
+        if target_meal_id is not None:
+            target_meal_id = _coerce_positive_id(target_meal_id, "target_meal_id")
+        if target_meal_time is not None:
+            target_meal_time = self._meal_time(target_meal_time)
         # Held to the end, so a food log update can't read an entry before
         # the copy or move and write it back after.
         with self._edit_lock():
@@ -1114,6 +1126,10 @@ class NutritionMixin(GarminBase):
         """
         from_date = _validate_date_format(from_date, "from_date")
         to_date = _validate_date_format(to_date, "to_date")
+        if to_date == from_date and target_meal_id is None and target_meal_time is None:
+            raise ValueError(
+                "a move to the same day needs target_meal_id or target_meal_time"
+            )
         return self._bulk_food_logs(
             "MOVE", from_date, [to_date], log_ids, target_meal_id, target_meal_time
         )
