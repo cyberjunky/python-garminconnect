@@ -3,7 +3,7 @@
 
 Demonstrates authentication, token storage, and basic API calls.
 
-For a comprehensive demo of all 127+ API methods, see demo.py
+For a demo of the other API methods, see demo.py
 
 Dependencies:
     pip install garminconnect[example]
@@ -19,7 +19,6 @@ import contextlib
 import logging
 import os
 import sys
-from datetime import date
 from getpass import getpass
 from pathlib import Path
 
@@ -151,20 +150,25 @@ def main():
     if not api:
         return
 
-    today = date.today().isoformat()
+    # Today in the timezone of the Garmin profile, not of this machine.
+    today = api.today().isoformat()
 
     success, summary, err = safe_api_call(api.get_user_summary, today)
     if success and summary:
-        print(f"Steps today : {summary.get('totalSteps', 0)}")
-        print(f"Calories    : {summary.get('totalKilocalories', 0):.0f} kcal")
-        dist_km = summary.get("totalDistanceMeters", 0) / 1000
+        # On a day without data Garmin sends these keys with null values.
+        print(f"Steps today : {summary.get('totalSteps') or 0}")
+        print(f"Calories    : {summary.get('totalKilocalories') or 0:.0f} kcal")
+        dist_km = (summary.get("totalDistanceMeters") or 0) / 1000
         print(f"Distance    : {dist_km:.2f} km")
     elif err:
         print(f"Could not fetch summary: {err}")
 
     success, hr, err = safe_api_call(api.get_heart_rates, today)
     if success and hr:
-        print(f"Resting HR  : {hr.get('restingHeartRate', 'n/a')} bpm")
+        resting = hr.get("restingHeartRate")
+        print(
+            "Resting HR  : n/a" if resting is None else f"Resting HR  : {resting} bpm"
+        )
     elif err:
         print(f"Could not fetch heart rate: {err}")
 

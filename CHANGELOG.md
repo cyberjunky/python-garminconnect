@@ -11,7 +11,17 @@ page.
 
 ### Added
 
-- **Health Status and other health reads from the Garmin Connect app**: new `get_health_status()` and `get_health_status_range()` return Health Status, the overnight metrics Garmin compares with your baseline, for one day or each day in a range. Also new: `get_body_battery_message()` (the data behind today's Body Battery message), `get_manual_stress_levels()` (stress levels logged by hand), `get_blood_pressure_categories()` (the limits Garmin uses to classify readings, per country), `get_stamina_curve_change()` (the earliest and latest stamina curve in a range) and `get_pushes_goal()` (the wheelchair pushes goal for a day). All are read-only, checked live on a test account, and in `demo.py`.
+- **Strength progress per exercise**: new `get_exercise_stats()` returns, per day or per month, the sets, reps, volume and heaviest weight of each exercise in your strength workouts (or another set-based activity type such as HIIT). It is the request behind the strength reports of the Garmin Connect mobile app, tested live on a test account. (#504)
+
+- **Activity details from the Garmin Connect app**: new `get_activity_polyline_full_resolution()` (every recorded track point with its time), `get_activity_time_in_gear()` (time in each bike gear with electronic shifting), `get_activity_stamina_time_in_zones()` (time in stamina zones by speed or power), `get_activity_connect_iq_fields()` (Connect IQ data fields recorded with an activity), `get_activity_workouts()` (workouts linked to an activity) and `get_activity_type_for_fit_sport()` (the Connect activity type for a FIT sport and sub-sport). All are read-only and in `demo.py`. (#502)
+
+- **Health Status and other health reads from the Garmin Connect app**: new `get_health_status()` and `get_health_status_range()` return Health Status, the overnight metrics Garmin compares with your baseline, for one day or each day in a range. Also new: `get_body_battery_message()` (the data behind today's Body Battery message), `get_manual_stress_levels()` (stress levels logged by hand), `get_blood_pressure_categories()` (the limits Garmin uses to classify readings, per country), `get_stamina_curve_change()` (the earliest and latest stamina curve in a range) and `get_pushes_goal()` (the wheelchair pushes goal for a day). All are read-only, checked live on a test account, and in `demo.py`. (#500)
+
+### Fixed
+
+- **Strength workout weights are sent in kilograms**: `create_strength_exercise_step()` and `create_strength_timed_step()` multiplied `weight_kg` by 1000 before sending it, so a 120 kg target showed as 120,000 kg in Garmin Connect. Workout templates take `weightValue` in the unit named by `weightUnit`, so the value is now sent as is. Completed-activity exercise sets still report weight in grams. Tested live by uploading a workout and reading it back. (#505)
+
+- **`example.py` no longer crashes on a day without data**: Garmin sends the summary keys with null values on such a day, so printing the calories raised `TypeError`. Missing values now print as 0 and a missing resting heart rate as n/a. The example also takes "today" from the Garmin profile's timezone (`api.today()`), like the library does, instead of the machine's date. (#495)
 
 ## [0.3.21] - 2026-11-28
 

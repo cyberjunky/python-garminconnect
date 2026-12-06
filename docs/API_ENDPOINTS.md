@@ -64,6 +64,7 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_power_curve(start, end, sport="cycling")` | `GET /fitnessstats-service/powerCurve?startDate&endDate&sport` | | yes (empty) |
 | `get_available_metrics(start, end, activity_types=None)` | `GET /fitnessstats-service/activity/availableMetrics?startDate&endDate[&activityType]` | Which metrics `get_progress_summary_between_dates` can return. | yes |
 | `get_one_rep_max(cdate=None, exercise_type=None)` | `GET /fitnessstats-service/vbt-stats/one-rep-max[/{exerciseType}]/current/{date}` | | yes (empty) |
+| `get_exercise_stats(start, end, aggregation="daily", activity_type="strength_training")` | `GET /fitnessstats-service/fitnessstats/activity/exercises/{daily\|monthly}/{activityType}?startDate&endDate` | From the mobile app: per day or month, `exerciseSummaries` with `category`, `subCategory`, `totalSets`, `totalReps`, `totalVolume`, `maxWeight`. Ranges over a year were accepted. | yes |
 | `get_one_rep_max_history(exercise_type, start, end, aggregation="daily")` | `GET /fitnessstats-service/vbt-stats/one-rep-max/{exerciseType}/{daily\|monthly}?startDate&endDate` | 404 when the exercise has no data. | no |
 | `get_fitness_age_details(cdate=None)` | `GET /fitnessage-service/fitnessage/v2/{date}` | Components and achievable fitness age. | yes |
 | `get_fitness_age_daily(start, end)` | `GET /fitnessage-service/stats/daily/{start}/{end}` | | yes |
@@ -218,6 +219,12 @@ feature get a 404.
 | `get_activity_swim_details(activity_id, maxchart=2000, maxpoly=4000)` | `GET /activity-service/activity/{id}/swimDetails?maxChartSize&maxPolylineSize` | Pool swims use this instead of `/details`. | yes (empty) |
 | `get_activity_map_details(activity_id, maxpoly=4000, max_heat_map=4000)` | `GET /activity-service/activity/{id}/mapdetails?maxPolylineSize&maxHeatMapSize` | Polyline + heat map without charts. | yes |
 | `get_activity_polyline(activity_id)` | `GET /activity-service/activity/polyline/{id}` | Encoded `gPolyline`. | yes |
+| `get_activity_polyline_full_resolution(activity_id)` | `GET /activity-service/activity/{id}/polyline/full-resolution` | From the mobile app: every point as `[timestamp_ms, lat, lon]`, plus `minLat`/`maxLat`/`minLon`/`maxLon`. | yes |
+| `get_activity_time_in_gear(activity_id)` | `GET /activity-service/activity/{id}/timeInGear` | From the mobile app. Only rides with electronic shifting have data. | yes (empty) |
+| `get_activity_stamina_time_in_zones(activity_id, metric="speed")` | `GET /activity-service/activity/{id}/stamina-time-in-zones/{speed\|power}` | From the mobile app. | yes (empty) |
+| `get_activity_connect_iq_fields(activity_id)` | `GET /activity-service/activity/{id}/connectIQDisplayInfo` | From the mobile app. | yes (empty) |
+| `get_activity_workouts(activity_id)` | `GET /activity-service/activity/{id}/workouts` | From the mobile app: workouts linked to the activity. | yes (empty) |
+| `get_activity_type_for_fit_sport(sport, sub_sport=0)` | `GET /activity-service/activity/activityType/{sport}/{subSport}` | From the mobile app: FIT `sport`/`sub_sport` to `typeId`/`typeKey`. | yes |
 | `get_activity_power_curve(activity_id)` | `GET /activity-service/activity/{id}/powerCurve` | | yes (empty) |
 | `get_adjacent_activities(activity_id)` | `GET /activity-service/activity/{id}/prev` + `/next` | `{"previous", "next"}` ids. | yes |
 | `get_activity_event_types()` | `GET /activity-service/activity/eventTypes` | | yes |
