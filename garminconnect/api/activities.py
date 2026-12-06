@@ -13,7 +13,9 @@ from ..exceptions import (
 from ._common import (
     MAX_ACTIVITY_LIMIT,
     MAX_PAGINATED_REQUESTS,
+    VALID_STAMINA_ZONE_METRICS,
     _coerce_positive_id,
+    _validate_choice,
     _validate_date_format,
     _validate_date_range,
     _validate_non_negative_integer,
@@ -969,8 +971,7 @@ class ActivitiesMixin(GarminBase):
         where ``metric`` is ``"speed"`` or ``"power"``. The list is empty for
         an activity without stamina data.
         """
-        if metric not in ("speed", "power"):
-            raise ValueError("metric must be 'speed' or 'power'")
+        metric = _validate_choice(metric, VALID_STAMINA_ZONE_METRICS, "metric")
         return self._activity_subresource(
             activity_id, f"stamina-time-in-zones/{metric}"
         )
