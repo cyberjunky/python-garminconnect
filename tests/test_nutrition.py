@@ -3017,6 +3017,7 @@ def test_log_custom_meal_refuses_a_zero_serving(wapi):
     with pytest.raises(ValueError, match="servingQty"):
         g.log_custom_meal("2026-12-04", 11, 303246)
 
+
 def test_update_recipe_keeps_a_kept_ingredients_source_and_locale(wapi):
     import copy
 
@@ -3113,4 +3114,43 @@ def test_update_recipe_rejects_bad_brand_or_notes(wapi, field, bad):
     g, _, client = wapi
     with pytest.raises(ValueError, match=field):
         g.update_recipe("abc123", **{field: bad})
+    assert client.calls == []
+
+
+def _recipe_with(**changes):
+    import copy
+
+    recipe = copy.deepcopy(_RECIPE)
+    recipe.update(changes)
+    return recipe
+
+
+def test_update_recipe_can_replace_an_unusable_stored_locale(wapi):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/recipes/"] = _recipe_with(regionCode="pt", languageCode="??")
+    g.update_recipe("r1", name="Crepes", region_code="ES", language_code="es-ES")
+    body = client.calls[-1][2]["json"]
+    assert (body["regionCode"], body["languageCode"]) == ("ES", "es-ES")
+    # Without an override the unusable values come from the settings.
+    g.update_recipe("r1", name="Crepes")
+    body = client.calls[-1][2]["json"]
+    assert (body["regionCode"], body["languageCode"]) == ("PT", "pt-PT")
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({"servingQty": 0}, "servingQty"),
+        ({"foodMetaData": {"foodId": "777"}}, "food source"),
+    ],
+)
+def test_update_recipe_checks_kept_ingredients(wapi, change, says):
+    import copy
+
+    g, rec, client = wapi
+    recipe = copy.deepcopy(_RECIPE)
+    recipe["ingredients"][1].update(change)
+    rec.responses[f"{_N}/recipes/"] = recipe
+    with pytest.raises(ValueError, match=says):
+        g.update_recipe("r1", name="Crepes")
     assert client.calls == []
