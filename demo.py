@@ -5545,7 +5545,7 @@ def log_lifestyle_behavior_entry(api: Garmin) -> None:
             print(
                 f"⚠️ '{behavior.get('name')}' is not tracked on {day}: the log is "
                 "saved but won't show in the daily lifestyle data until you "
-                "track it (option n)"
+                "track it (option t)"
             )
         logged = input("Logged as yes? (Y/n): ").strip().lower() != "n"
         amount = None

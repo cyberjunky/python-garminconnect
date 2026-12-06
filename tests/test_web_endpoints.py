@@ -1809,3 +1809,22 @@ def test_set_lifestyle_auto_logging(writer):
     with pytest.raises(ValueError):
         g.set_lifestyle_auto_logging("true")
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("stored_flag", [None, "false"])
+def test_update_lifestyle_behavior_sends_a_stored_sleep_flag_back_as_read(
+    writer, monkeypatch, stored_flag
+):
+    g, calls = writer
+    stored = [{**b, "sleepRelated": stored_flag} for b in _BEHAVIORS]
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: stored)
+    g.update_lifestyle_behavior(101, name="Yoga")
+    assert calls[-1][2]["json"]["sleepRelated"] == stored_flag
+
+
+@pytest.mark.parametrize("bad", [[], {}, 1, None])
+def test_create_lifestyle_behaviors_rejects_a_non_string_measurement_type(writer, bad):
+    g, calls = writer
+    with pytest.raises(ValueError, match="measurement_type"):
+        g.create_lifestyle_behaviors([{"name": "Stretching", "measurement_type": bad}])
+    assert calls == []
