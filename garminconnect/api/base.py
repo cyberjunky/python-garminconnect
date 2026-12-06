@@ -445,6 +445,9 @@ class GarminBase:
         # lazily by get_user_timezone(); None until then or when unavailable.
         self.time_zone: str | None = None
         self._time_zone_loaded = False
+        # Bumped on every profile load and logout, so per-account caches can
+        # tell sessions apart even when two accounts have no display name.
+        self._session_generation = 0
 
     @functools.cached_property
     def typed(self) -> "TypedGarmin":
@@ -495,6 +498,11 @@ class GarminBase:
 
         """
         tokenstore = tokenstore or os.getenv("GARMINTOKENS")
+        if not tokenstore and (not self.username or not self.password):
+            # Nothing could replace the current tokens, so the profile of
+            # the account that is logged in stays as it is.
+            raise GarminConnectAuthenticationError("Username and password are required")
+        tokens_before = self._token_state()
 
         try:
             mfa_status = None
@@ -550,6 +558,12 @@ class GarminBase:
                     )
                     tokens_loaded = False
 
+            # A load that changed the tokens (even one that failed halfway)
+            # may belong to another account, so the last account's profile
+            # and caches must not carry over.
+            if self._token_state() != tokens_before:
+                self._forget_account()
+
             # If tokens weren't loaded (or failed to load), use credentials
             if not tokens_loaded:
                 # Validate credentials before attempting login
@@ -568,24 +582,30 @@ class GarminBase:
                     )
 
                 if self.return_on_mfa:
-                    mfa_status, _legacy_token = self.client.login(
+                    mfa_status, _legacy_token = self._switch_account(
+                        self.client.login,
                         self.username,
                         self.password,
                         return_on_mfa=self.return_on_mfa,
                     )
-                    # In MFA early-return mode, profile/settings are not loaded yet
-                    return mfa_status, _legacy_token
-                if tokenstore_path is not None:
-                    self.client._tokenstore_path = tokenstore_path
-                mfa_status, _legacy_token = self.client.login(
-                    self.username,
-                    self.password,
-                    prompt_mfa=self.prompt_mfa,
-                )
-                # Persist tokens so next run restores without re-login/MFA
-                if tokenstore_path is not None:
-                    with contextlib.suppress(Exception):
-                        self.client.dump(tokenstore_path)
+                    if mfa_status is not None:
+                        # MFA is pending ("needs_mfa"); the profile loads
+                        # once resume_login() completes.
+                        return mfa_status, _legacy_token
+                    # (None, None): no MFA was needed, so load the profile below.
+                else:
+                    if tokenstore_path is not None:
+                        self.client._tokenstore_path = tokenstore_path
+                    mfa_status, _legacy_token = self._switch_account(
+                        self.client.login,
+                        self.username,
+                        self.password,
+                        prompt_mfa=self.prompt_mfa,
+                    )
+                    # Persist tokens so next run restores without re-login/MFA
+                    if tokenstore_path is not None:
+                        with contextlib.suppress(Exception):
+                            self.client.dump(tokenstore_path)
                 # Continue to load profile/settings below
 
             # Ensure profile is loaded (tokenstore path may not populate it).
@@ -608,6 +628,7 @@ class GarminBase:
                     "performing a fresh login."
                 )
                 self.client._clear_auth_state()
+                self._forget_account()
                 if tokenstore_path is not None:
                     self.client._tokenstore_path = tokenstore_path
                 mfa_status, _legacy_token = self.client.login(
@@ -714,6 +735,61 @@ class GarminBase:
         self.full_name = prof.get("fullName", "")
         profile_id = prof.get("profileId")
         self.profile_id = profile_id if isinstance(profile_id, int) else None
+        # This may be another account: drop the old timezone (it is loaded
+        # again lazily) and any per-account caches.
+        self.time_zone = None
+        self._time_zone_loaded = False
+        self._session_generation += 1
+
+    def _token_state(self) -> tuple[Any, ...]:
+        """Return what decides which account requests run as.
+
+        Requests send the DI token when there is one, so the web session only
+        counts while there is none.
+        """
+        c = self.client
+        di_token = getattr(c, "di_token", None)
+        return (
+            di_token,
+            getattr(c, "di_refresh_token", None),
+            getattr(c, "di_client_id", None),
+            getattr(c, "jwt_web", None),
+            None if di_token else getattr(c, "cs", None),
+        )
+
+    def _switch_account(self, call: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run a client login call, which may install another account's tokens.
+
+        On success the last account's profile and caches are dropped. On
+        failure they are dropped only if the call changed the tokens or web
+        session: a call refused before touching them (a rejected MFA code, a
+        login while an MFA login is pending) leaves the current session, and
+        its profile, as they were.
+        """
+        before = self._token_state()
+        try:
+            result = call(*args, **kwargs)
+        except Exception:
+            if self._token_state() != before:
+                self._forget_account()
+            raise
+        self._forget_account()
+        return result
+
+    def _forget_account(self) -> None:
+        """Drop the profile and per-account caches of the last login.
+
+        The timezone is loaded again lazily, and bumping the session
+        generation invalidates caches keyed on it (such as the nutrition
+        locale).
+        """
+        self.display_name = None
+        self.full_name = None
+        self.unit_system = None
+        self.profile_id = None
+        self.time_zone = None
+        self._time_zone_loaded = False
+        self._session_generation += 1
 
     def _load_profile_and_settings(self) -> None:
         """Fetch social profile and user settings, populating display name,
@@ -750,7 +826,9 @@ class GarminBase:
         another process, finish the login; it holds session cookies, so store
         it as securely as a password.
         """
-        mfa_status, _legacy_token = self.client.resume_login(client_state, mfa_code)
+        mfa_status, _legacy_token = self._switch_account(
+            self.client.resume_login, client_state, mfa_code
+        )
 
         # The client already verifies the token against the API tier; if we reach
         # this point the token is good. Load profile/settings normally and let
@@ -1210,12 +1288,7 @@ class GarminBase:
         self.client._clear_auth_state()
         self.username = None
         self.password = None
-        self.display_name = None
-        self.full_name = None
-        self.unit_system = None
-        self.profile_id = None
-        self.time_zone = None
-        self._time_zone_loaded = False
+        self._forget_account()
 
         tokenstore = tokenstore or os.getenv("GARMINTOKENS")
         if not tokenstore or _looks_like_json(tokenstore):
