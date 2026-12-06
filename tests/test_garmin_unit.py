@@ -29,6 +29,7 @@ from typing import Any
 from unittest.mock import call, patch
 
 import pytest
+import requests
 from requests import Response, Session
 from requests.cookies import create_cookie
 
@@ -1241,6 +1242,101 @@ class TestLoginMFA:
         assert "ST-CANARY-123" not in caplog.text
         assert "ST-CANARY-123" not in str(exc_info.value)
         assert "ticket=<redacted>" in caplog.text
+
+    @staticmethod
+    def _rendered_chain(err: BaseException) -> str:
+        """Text of every exception a traceback would print for ``err``.
+
+        Follows the same chaining rules as ``traceback`` (``__cause__``, else
+        ``__context__`` unless suppressed) without rendering source lines,
+        which would contain the test's own canary literals.
+        """
+        parts = []
+        seen: set[int] = set()
+        cur: BaseException | None = err
+        while cur is not None and id(cur) not in seen:
+            seen.add(id(cur))
+            parts.append(f"{type(cur).__name__}: {cur}")
+            if cur.__cause__ is not None:
+                cur = cur.__cause__
+            elif not cur.__suppress_context__:
+                cur = cur.__context__
+            else:
+                cur = None
+        return "\n".join(parts)
+
+    @staticmethod
+    def _ticket_leaking_session(ticket: str) -> Any:
+        """A session whose GET fails the way requests does: URL in the text."""
+
+        class _Sess:
+            def __init__(self) -> None:
+                self.cookies: dict[str, str] = {}
+
+            def get(self, url, params=None, **_kwargs):
+                raise requests.exceptions.ConnectionError(
+                    f"HTTPSConnectionPool(host='mobile.integration.garmin.com'): "
+                    f"Max retries exceeded with url: /gcm/ios?ticket={params['ticket']}"
+                    " (Caused by ConnectTimeoutError)"
+                )
+
+        return _Sess()
+
+    def test_establish_session_fallback_failure_redacts_ticket(self, caplog):
+        # When the DI exchange fails, the JWT_WEB fallback GET carries the
+        # ticket in its URL. A connection failure there must not surface the
+        # ticket in the raised error, its traceback chain, or the log.
+        c = client_mod.Client(verify_login=False)
+        with (
+            patch.object(c, "_exchange_service_ticket", side_effect=Exception("di")),
+            caplog.at_level(logging.DEBUG, logger="garminconnect"),
+            pytest.raises(garminconnect.GarminConnectConnectionError) as exc_info,
+        ):
+            c._establish_session(
+                "ST-CANARY-456", sess=self._ticket_leaking_session("ST-CANARY-456")
+            )
+
+        err = exc_info.value
+        assert "ST-CANARY-456" not in str(err)
+        assert "ST-CANARY-456" not in self._rendered_chain(err)
+        assert "ST-CANARY-456" not in caplog.text
+        assert "ticket=<redacted>" in str(err)
+        assert err.__cause__ is None
+
+    def test_mfa_login_fallback_failure_redacts_ticket(self, caplog):
+        # End to end through Garmin.login with prompt_mfa: the MFA completion
+        # path calls _establish_session outside the strategy loop's own
+        # sanitizing handlers, so the redaction must happen at the source.
+        g = garminconnect.Garmin("user@example.com", "secret", prompt_mfa=lambda: "1")
+        c = g.client
+        boom = Exception("strategy failed")
+
+        def mfa_strategy(_email, _password):
+            c._mfa_flow = "widget"
+            raise client_mod._MFARequired()
+
+        def complete(_code):
+            c._establish_session(
+                "ST-CANARY-789", sess=self._ticket_leaking_session("ST-CANARY-789")
+            )
+
+        with (
+            patch.object(c, "_mobile_login_cffi", side_effect=boom),
+            patch.object(c, "_mobile_login_requests", side_effect=boom),
+            patch.object(c, "_widget_web_login", side_effect=mfa_strategy),
+            patch.object(c, "_portal_web_login_cffi", side_effect=boom),
+            patch.object(c, "_portal_web_login_requests", side_effect=boom),
+            patch.object(c, "_complete_mfa", side_effect=complete),
+            patch.object(c, "_exchange_service_ticket", side_effect=Exception("di")),
+            caplog.at_level(logging.DEBUG, logger="garminconnect"),
+            pytest.raises(garminconnect.GarminConnectConnectionError) as exc_info,
+        ):
+            g.login()
+
+        err = exc_info.value
+        assert "ST-CANARY-789" not in str(err)
+        assert "ST-CANARY-789" not in self._rendered_chain(err)
+        assert "ST-CANARY-789" not in caplog.text
 
     def test_return_on_mfa_sets_pending_flag(self):
         c = client_mod.Client(verify_login=False)
