@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from time import monotonic
+from types import MappingProxyType
 from typing import Any
 
 from requests.exceptions import InvalidJSONError
@@ -80,10 +81,13 @@ CUSTOM_FOOD_NUTRIENTS = frozenset(
     }
 )
 # Item types that can have a photo, and the name Garmin's upload path uses.
-NUTRITION_IMAGE_TYPES = {
-    "custom_food": "NUTRITION_CUSTOM_FOOD",
-    "custom_meal": "NUTRITION_CUSTOM_MEAL",
-}
+_NUTRITION_IMAGE_KINDS = MappingProxyType(
+    {
+        "custom_food": "NUTRITION_CUSTOM_FOOD",
+        "custom_meal": "NUTRITION_CUSTOM_MEAL",
+    }
+)
+VALID_NUTRITION_IMAGE_TYPES = frozenset(_NUTRITION_IMAGE_KINDS)
 VALID_ACTIVITY_LEVELS = frozenset(
     {
         "SEDENTARY",
@@ -230,12 +234,17 @@ def _find_logged_items(node: Any, wanted: set[str]) -> dict[str, dict[str, Any]]
     return found
 
 
+# Keys of a food in create_custom_meal() and update_custom_meal().
+_MEAL_FOOD_KEYS = frozenset({"food_id", "serving_id", "servings", "source"})
+
+
 def _name(value: Any, name: str, max_len: int = 100) -> str:
-    if not isinstance(value, str) or not value.strip() or len(value) > max_len:
+    text = value.strip() if isinstance(value, str) else ""
+    if not text or len(text) > max_len:
         raise ValueError(
             f"{name} must be a non-empty string of at most {max_len} characters"
         )
-    return value.strip()
+    return text
 
 
 def _nutrients(values: dict[str, Any] | None) -> dict[str, float]:
@@ -1623,7 +1632,25 @@ class NutritionMixin(GarminBase):
             if food is None:
                 raise ValueError(f"no custom food with id {food_id}")
             meta = dict(food.get("foodMetaData") or {})
-            contents = [dict(c) for c in food.get("nutritionContents") or [{}]]
+            # Without its id the PUT would create a new food instead.
+            stored_id = meta.get("foodId")
+            if stored_id is None:
+                meta["foodId"] = food_id
+            elif str(stored_id) != food_id:
+                raise GarminConnectConnectionError(
+                    f"custom food {food_id} was read back with another id"
+                )
+            stored = food.get("nutritionContents")
+            if (
+                not isinstance(stored, list)
+                or not stored
+                or not all(isinstance(c, dict) for c in stored)
+            ):
+                # Sending a made-up serving could replace the food's own.
+                raise GarminConnectConnectionError(
+                    f"custom food {food_id} was read back without its servings"
+                )
+            contents = [dict(c) for c in stored]
             if new_name is not None:
                 meta["foodName"] = new_name
             if brand_name is not None:
@@ -1638,7 +1665,7 @@ class NutritionMixin(GarminBase):
             logger.debug("Updating a custom food")
             return self._put_custom_food(body)
 
-    def delete_custom_food(self, custom_food_id: str) -> Any:
+    def delete_custom_food(self, custom_food_id: int | str) -> Any:
         """Delete a custom food. DELETE /nutrition-service/customFood/{foodId}."""
         food_id = _food_id(custom_food_id, "custom_food_id")
         url = f"{self.garmin_connect_nutrition_url}/customFood/{food_id}"
@@ -1687,6 +1714,13 @@ class NutritionMixin(GarminBase):
         for food in foods:
             if not isinstance(food, dict):
                 raise ValueError("each food must be a dict with food_id and serving_id")
+            unknown = sorted(str(k) for k in food if k not in _MEAL_FOOD_KEYS)
+            if unknown:
+                # A misspelled "servings" would otherwise save 1 serving.
+                raise ValueError(
+                    f"unknown food field(s) {', '.join(unknown)}; use "
+                    f"{', '.join(sorted(_MEAL_FOOD_KEYS))}"
+                )
             source = _validate_choice(
                 str(food.get("source", "FATSECRET")).strip().upper(),
                 VALID_FOOD_SOURCES,
@@ -1772,6 +1806,8 @@ class NutritionMixin(GarminBase):
         meal_id = _coerce_positive_id(custom_meal_id, "custom_meal_id")
         if name is None and foods is None:
             raise ValueError("nothing to change")
+        if foods is None and (region_code is not None or language_code is not None):
+            raise ValueError("region_code and language_code only apply with foods")
         new_name = None if name is None else _name(name, "name")
         new_foods = (
             None
@@ -1834,6 +1870,17 @@ class NutritionMixin(GarminBase):
             region, language = self._resolve_locale(
                 meta.get("regionCode") or None, meta.get("languageCode") or None
             )
+            region, language = _check_region(region), _check_language(language)
+            # Logging a food under the wrong database would log another food.
+            if not meta.get("source"):
+                raise ValueError(
+                    f"custom meal {custom_id} has a food without a food source"
+                )
+            source = _validate_choice(
+                str(meta["source"]).strip().upper(), VALID_FOOD_SOURCES, "source"
+            )
+            qty = food.get("servingQty")
+            qty = 1.0 if qty is None else _amount(qty, "servingQty", allow_zero=False)
             items.append(
                 {
                     "logId": None,
@@ -1845,10 +1892,10 @@ class NutritionMixin(GarminBase):
                     "mealId": meal_id,
                     "foodId": meta.get("foodId"),
                     "servingId": content.get("servingId"),
-                    "source": meta.get("source") or "GARMIN",
+                    "source": source,
                     "regionCode": region,
                     "languageCode": language,
-                    "servingQty": food.get("servingQty") or 1,
+                    "servingQty": qty,
                     "customMealId": custom_id,
                 }
             )
@@ -1932,14 +1979,15 @@ class NutritionMixin(GarminBase):
     # --- photos ------------------------------------------------------------
 
     def _nutrition_image_url(self, item_type: str, item_id: int | str) -> str:
-        kind = NUTRITION_IMAGE_TYPES.get(str(item_type).strip().lower())
-        if kind is None:
-            allowed = ", ".join(sorted(NUTRITION_IMAGE_TYPES))
-            raise ValueError(f"item_type must be one of: {allowed}")
+        if isinstance(item_type, str):
+            item_type = item_type.strip().lower()
+        kind = _NUTRITION_IMAGE_KINDS[
+            _validate_choice(item_type, VALID_NUTRITION_IMAGE_TYPES, "item_type")
+        ]
         # Custom meals have numeric ids; foods (and recipes) have UUIDs.
         ident = (
             str(_coerce_positive_id(item_id, "item_id"))
-            if kind == NUTRITION_IMAGE_TYPES["custom_meal"]
+            if kind == _NUTRITION_IMAGE_KINDS["custom_meal"]
             else _food_id(item_id, "item_id")
         )
         return f"{self.garmin_connect_nutrition_url}/food/upload-image/{kind}/{ident}"
@@ -1951,7 +1999,7 @@ class NutritionMixin(GarminBase):
 
         POST /nutrition-service/food/upload-image/{type}/{id} with the photo
         as multipart field ``file``, as the web app sends it. ``item_type`` is
-        a key of ``NUTRITION_IMAGE_TYPES``; ``item_id`` is the food's
+        one of ``VALID_NUTRITION_IMAGE_TYPES``; ``item_id`` is the food's
         ``foodId`` or the meal's ``customMealId``. Returns Garmin's answer,
         with the photo's ``mediaUuid``.
         """

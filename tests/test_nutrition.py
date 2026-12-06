@@ -1742,8 +1742,7 @@ def test_a_create_without_a_readable_answer_says_the_item_was_saved(
         else:
             g.create_custom_meal("Breakfast", [{"food_id": "5388", "serving_id": "9"}])
     assert info.value.__notes__ == [
-        f"Garmin accepted the custom {what}: check your custom {what}s before "
-        "retrying."
+        f"Garmin accepted the custom {what}: check your custom {what}s before retrying."
     ]
 
 
@@ -2561,6 +2560,7 @@ def test_quick_add_refuses_an_empty_entry(wapi):
     g.quick_add_food("2026-12-04", 11, 0, protein=10)
     assert len(client.calls) == sent + 1
 
+
 @pytest.mark.parametrize("bad", [False, 0, "   "])
 def test_custom_food_brand_must_be_a_name_or_empty(wapi, bad):
     g, _, client = wapi
@@ -2568,4 +2568,68 @@ def test_custom_food_brand_must_be_a_name_or_empty(wapi, bad):
         g.create_custom_food("Oats", "g", 100, 380, brand_name=bad)
     with pytest.raises(ValueError, match="brand_name"):
         g.update_custom_food("abc123", brand_name=bad)
+    assert client.calls == []
+
+
+def test_update_custom_food_refuses_a_food_read_without_servings(wapi):
+    g, rec, client = wapi
+    from garminconnect import GarminConnectConnectionError
+
+    rec.responses[f"{_N}/customFood"] = {**_FOOD, "nutritionContents": []}
+    with pytest.raises(GarminConnectConnectionError, match="without its servings"):
+        g.update_custom_food("abc123", name="Oats")
+    assert client.calls == []
+
+
+def test_update_custom_food_always_sends_the_food_id(wapi):
+    g, rec, client = wapi
+    meta = {k: v for k, v in _FOOD["foodMetaData"].items() if k != "foodId"}
+    # The food is matched by a top-level id; the PUT must still carry it.
+    rec.responses[f"{_N}/customFood"] = {
+        **_FOOD,
+        "foodId": "abc123",
+        "foodMetaData": meta,
+    }
+    g.update_custom_food("abc123", name="Oats")
+    assert client.calls[-1][2]["json"]["foodMetaData"]["foodId"] == "abc123"
+
+
+def test_meal_foods_refuse_unknown_fields(wapi):
+    g, _, client = wapi
+    with pytest.raises(ValueError, match="servingQty"):
+        g.create_custom_meal(
+            "Lunch", [{"food_id": "5388", "serving_id": "9", "servingQty": 3}]
+        )
+    assert client.calls == []
+
+
+def test_update_custom_meal_refuses_a_locale_without_foods(wapi):
+    g, _, client = wapi
+    with pytest.raises(ValueError, match="only apply with foods"):
+        g.update_custom_meal(303246, name="Lunch", region_code="US")
+    assert client.calls == []
+
+
+@pytest.mark.parametrize("source", [None, "", "OTHER"])
+def test_log_custom_meal_needs_a_known_food_source(wapi, source):
+    import copy
+
+    g, rec, client = wapi
+    meal = copy.deepcopy(_MEAL)
+    meal["foods"][0]["foodMetaData"]["source"] = source
+    rec.responses[f"{_N}/customMeal"] = meal
+    with pytest.raises(ValueError, match="source"):
+        g.log_custom_meal("2026-12-04", 11, 303246)
+    assert client.calls == []
+
+
+def test_log_custom_meal_refuses_a_zero_serving(wapi):
+    import copy
+
+    g, rec, client = wapi
+    meal = copy.deepcopy(_MEAL)
+    meal["foods"][0]["servingQty"] = 0
+    rec.responses[f"{_N}/customMeal"] = meal
+    with pytest.raises(ValueError, match="servingQty"):
+        g.log_custom_meal("2026-12-04", 11, 303246)
     assert client.calls == []
