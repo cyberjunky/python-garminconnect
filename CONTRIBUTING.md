@@ -79,7 +79,10 @@ account's workouts for leftovers afterwards. The script's docstring has the
 exact commands.
 
 1. **Check it:** `--check` reports any category or name Garmin no longer
-   accepts. If none, stop here. Run it without `--cache` (or with a new file):
+   accepts. It only tests what is already in the catalog: if nothing was
+   rejected and you only wanted to know whether the catalog still works, stop
+   here; to pick up exercises Garmin has added, regenerate anyway. Run it
+   without `--cache` (or with a new file):
    results already in a cache are reused without testing them again.
 2. **Save the metadata:** from the signed-in web app's network tab, save
    `Exercises.json` and `exerciseToEquipments.json` into one folder. Without
