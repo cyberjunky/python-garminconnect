@@ -1213,6 +1213,46 @@ menu_categories = {
             },
         },
     },
+    "g": {
+        "name": "🥗 Nutrition",
+        "options": {
+            "1": {"desc": "Search foods (interactive)", "key": "search_foods"},
+            "2": {
+                "desc": "Food name suggestions (interactive)",
+                "key": "get_food_autocomplete",
+            },
+            "3": {
+                "desc": "Look up a food by barcode (interactive)",
+                "key": "lookup_food_by_barcode",
+            },
+            "4": {
+                "desc": "Foods from a description, e.g. '2 eggs and toast' (interactive)",
+                "key": "parse_food_description",
+            },
+            "5": {"desc": "Recent foods for '{today}'", "key": "get_recent_foods"},
+            "6": {
+                "desc": "Meal definitions, last 7 days",
+                "key": "get_nutrition_meals_range",
+            },
+            "7": {
+                "desc": "Weekly calorie summary, last 52 weeks",
+                "key": "get_weekly_calorie_summary",
+            },
+            "8": {"desc": "Nutrition reference data", "key": "get_nutrition_metadata"},
+            "9": {
+                "desc": "Food-database countries and languages",
+                "key": "get_nutrition_countries_and_languages",
+            },
+            "a": {
+                "desc": "Micronutrient guidance (interactive)",
+                "key": "get_micronutrient_guidance",
+            },
+            "b": {
+                "desc": "Serving units for custom foods",
+                "key": "get_custom_food_serving_units",
+            },
+        },
+    },
 }
 
 current_category = None
@@ -5681,6 +5721,46 @@ def _dog_label(dog: dict) -> str:
     return f"{dog.get('name')} (ID={dog.get('id')}, {dog.get('status')})"
 
 
+def _food_text_query(api: Garmin, method: str, prompt: str) -> None:
+    """Ask for one line of text and pass it to a food search method."""
+    try:
+        text = input(f"{prompt}: ").strip()
+        if not text:
+            print("ℹ️ Nothing entered")
+            return
+        call_and_display(
+            getattr(api, method),
+            text,
+            method_name=method,
+            api_call_desc=f"api.{method}({text!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error running {method}: {e}")
+
+
+def get_micronutrient_guidance_data(api: Garmin) -> None:
+    """Ask for age and gender, then show the recommended micronutrients."""
+    try:
+        age = input("Age: ").strip()
+        gender = input("Gender (MALE/FEMALE): ").strip().upper()
+        if not age.isdecimal() or not gender:
+            print("ℹ️ Age must be a number and gender MALE or FEMALE")
+            return
+        pregnant = input("Pregnant? (y/N): ").strip().lower() == "y"
+        call_and_display(
+            api.get_micronutrient_guidance,
+            int(age),
+            gender,
+            pregnant,
+            method_name="get_micronutrient_guidance",
+            api_call_desc=(
+                f"api.get_micronutrient_guidance({int(age)}, {gender!r}, {pregnant})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error getting micronutrient guidance: {e}")
+
+
 def get_dog_data(api: Garmin) -> None:
     """Get one dog profile."""
     try:
@@ -7333,6 +7413,30 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "delete_dog": lambda: delete_dog_data(api),
             "upload_dog_photo": lambda: upload_dog_photo_data(api),
             "set_activity_dogs": lambda: set_activity_dogs_data(api),
+            # Nutrition
+            "search_foods": lambda: _food_text_query(api, "search_foods", "Food"),
+            "get_food_autocomplete": lambda: _food_text_query(
+                api, "get_food_autocomplete", "Start of a food name"
+            ),
+            "lookup_food_by_barcode": lambda: _food_text_query(
+                api, "lookup_food_by_barcode", "Barcode (EAN or UPC)"
+            ),
+            "parse_food_description": lambda: _food_text_query(
+                api, "parse_food_description", "What did you eat"
+            ),
+            "get_recent_foods": _web(api, "get_recent_foods", lambda: (_today(),)),
+            "get_nutrition_meals_range": _web(
+                api, "get_nutrition_meals_range", lambda: (_week_ago(), _today())
+            ),
+            "get_weekly_calorie_summary": _web(
+                api, "get_weekly_calorie_summary", lambda: (_today(),)
+            ),
+            "get_nutrition_metadata": _web(api, "get_nutrition_metadata"),
+            "get_nutrition_countries_and_languages": _web(
+                api, "get_nutrition_countries_and_languages"
+            ),
+            "get_micronutrient_guidance": lambda: get_micronutrient_guidance_data(api),
+            "get_custom_food_serving_units": _web(api, "get_custom_food_serving_units"),
         }
 
         if key in api_methods:

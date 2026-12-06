@@ -166,6 +166,17 @@ account and read back.
 | `get_nutrition_status()` | `GET /nutrition-service/user/nutritionCurrentStatus` | | yes |
 | `get_calorie_summary(start, end, current_date=None)` | `GET /nutrition-service/calorie/summary/daily?startDate&endDate&currentDate&isDataForReport=true` | Per-meal totals with goals. | yes |
 | `get_nutrition_daily_food_log(cdate, include_goals=True, include_nutrition=True, meal_id=None)` | `GET /nutrition-service/food/logs/{date}?includeGoals&includeNutrition[&mealId]` | Existing method; the flags the web app always sends are new. | yes |
+| `search_foods(query, start=0, limit=20, region_code=None, language_code=None)` | `GET /nutrition-service/food/search?searchExpression&regionCode&languageCode&start&limit` | Region and language default to the nutrition settings. | yes |
+| `get_food_autocomplete(query, region_code=None, language_code=None)` | `GET /nutrition-service/food/search/autocomplete?searchExpression&regionCode&languageCode` | `suggestions`. | yes |
+| `lookup_food_by_barcode(barcode, region_code=None, language_code=None)` | `GET /nutrition-service/food/search/barCode?barCode&regionCode&languageCode` |  | yes |
+| `parse_food_description(text, region_code=None, language_code=None)` | `GET /nutrition-service/food/natural-language-processing?searchExpression&regionCode&languageCode` | Free text such as "2 eggs and toast". | yes |
+| `get_recent_foods(cdate=None, meal_id=None, start=0, limit=50, sort='TIME_DESC')` | `GET /nutrition-service/food/recent/{date}?mealId&start&limit&sort` |  | yes (empty) |
+| `get_nutrition_meals_range(start, end, enabled_only=True)` | `GET /nutrition-service/meals/range?startDate&endDate&enabledOnly` |  | yes |
+| `get_weekly_calorie_summary(end=None)` | `GET /nutrition-service/calorie/summary/weekly?startDate&endDate` | Garmin accepts exactly 52 weeks (start = end - 363 days). | yes |
+| `get_nutrition_metadata(metadata_type='ALL_DEFAULTS')` | `GET /nutrition-service/metadata?metadataType` |  | yes |
+| `get_nutrition_countries_and_languages()` | `GET /nutrition-service/metadata/countriesAndLanguages` |  | yes |
+| `get_micronutrient_guidance(age, gender, is_pregnant=False)` | `GET /nutrition-service/metadata/micronutrients/guidance?age&gender&isPregnant` |  | yes |
+| `get_custom_food_serving_units()` | `GET /nutrition-service/metadata/customFoodServingUnits` |  | yes |
 
 ## Weight and blood pressure (`weight-service`, `bloodpressure-service`)
 
@@ -410,10 +421,10 @@ leaderboards, inbox/newsfeed, ad-hoc challenge invites, profile image upload,
 Office 365 calendar sync, Fitbit import, dive/golf specifics, device-synced
 animals (`animal-service/animal`, empty on an account without a dog-capable
 watch, so unverified), the
-Index scale set-up (`weightscale-service`), nutrition food search/favourites/
-recipes/custom foods, dashboard layout (`userfocus-service`) and UI
-preferences (`userpreference-service`, apart from lifestyle auto-logging). Open
-an issue if you need one of them.
+Index scale set-up (`weightscale-service`), nutrition favourites/recipes/custom
+foods, dashboard layout (`userfocus-service`) and UI preferences
+(`userpreference-service`, apart from lifestyle auto-logging). Open an issue if
+you need one of them.
 
 The GraphQL gateway operations the dashboard uses are listed in
 [graphql_operations.md](graphql_operations.md).
