@@ -11,7 +11,9 @@ page.
 
 ### Fixed
 
-- **`example.py` no longer crashes on a day without data**: Garmin sends the summary keys with null values on such a day, so printing the calories raised `TypeError`. Missing values now print as 0 and a missing resting heart rate as n/a. The example also takes "today" from the Garmin profile's timezone (`api.today()`), like the library does, instead of the machine's date.
+- **Strength workout weights are sent in kilograms**: `create_strength_exercise_step()` and `create_strength_timed_step()` multiplied `weight_kg` by 1000 before sending it, so a 120 kg target showed as 120,000 kg in Garmin Connect. Workout templates take `weightValue` in the unit named by `weightUnit`, so the value is now sent as is. Completed-activity exercise sets still report weight in grams. Tested live by uploading a workout and reading it back. (#505)
+
+- **`example.py` no longer crashes on a day without data**: Garmin sends the summary keys with null values on such a day, so printing the calories raised `TypeError`. Missing values now print as 0 and a missing resting heart rate as n/a. The example also takes "today" from the Garmin profile's timezone (`api.today()`), like the library does, instead of the machine's date. (#495)
 
 ## [0.3.21] - 2026-11-28
 
