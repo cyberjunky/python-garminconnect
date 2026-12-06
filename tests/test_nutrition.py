@@ -1759,7 +1759,7 @@ def test_a_custom_item_edit_holds_the_lock_from_read_to_write(wapi, monkeypatch,
     rec.responses[f"{_N}/customFood"] = _FOOD
     rec.responses[f"{_N}/customMeal"] = _MEAL
     events: list[str] = []
-    free_elsewhere = _watch_edit_lock(monkeypatch, events)
+    free_elsewhere = _watch_edit_lock(g, events)
 
     def connectapi(path, **kwargs):
         events.append("read")

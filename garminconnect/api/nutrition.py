@@ -1517,7 +1517,7 @@ class NutritionMixin(GarminBase):
         url = f"{self.garmin_connect_nutrition_url}/customFood"
         what, where = "the custom food", "your custom foods"
         # An edit that got no answer holds the next one (see update_custom_food).
-        with _sending(what, where, None if create else "custom food"):
+        with self._sending(what, where, None if create else "custom food"):
             resp = self.client.put("connectapi", url, json=body)
         if create:
             return self._created(
@@ -1617,8 +1617,8 @@ class NutritionMixin(GarminBase):
             if number_of_units is None
             else _amount(number_of_units, "number_of_units", allow_zero=False)
         )
-        with _EDIT_LOCK:
-            _check_settled("custom food")
+        with self._edit_lock():
+            self._check_settled("custom food")
             food = _find_item(self.get_custom_food(food_id), "foodId", food_id)
             if food is None:
                 raise ValueError(f"no custom food with id {food_id}")
@@ -1713,7 +1713,7 @@ class NutritionMixin(GarminBase):
         url = f"{self.garmin_connect_nutrition_url}/customMeal"
         what, where = "the custom meal", "your custom meals"
         # An edit that got no answer holds the next one (see update_custom_meal).
-        with _sending(what, where, None if create else "custom meal"):
+        with self._sending(what, where, None if create else "custom meal"):
             resp = self.client.put("connectapi", url, json={"customMeal": meal})
         if create:
             return self._created(
@@ -1778,8 +1778,8 @@ class NutritionMixin(GarminBase):
             if foods is None
             else self._meal_foods(foods, region_code, language_code)
         )
-        with _EDIT_LOCK:
-            _check_settled("custom meal")
+        with self._edit_lock():
+            self._check_settled("custom meal")
             meal = dict(self._custom_meal(meal_id))
             if new_name is not None:
                 meal["name"] = new_name
@@ -1959,7 +1959,7 @@ class NutritionMixin(GarminBase):
         name, data, content_type = _read_image(image_path)
         what, where = "the photo", "the item's photo"
         logger.debug("Uploading a nutrition photo")
-        with _sending(what, where):
+        with self._sending(what, where):
             resp = self.client.post(
                 "connectapi", url, files={"file": (name, data, content_type)}
             )
