@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **334 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **366 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,7 +52,7 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 412 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 444 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (334 API methods)
+python3 ./demo.py      # comprehensive demo (366 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-412 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+444 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -633,21 +633,53 @@ python3 ./demo.py      # comprehensive demo (334 API methods)
 
 </details>
 
-<details><summary><b>Nutrition</b> (11)</summary>
+<details><summary><b>Nutrition</b> (43)</summary>
 
 | Method | Description |
 | --- | --- |
+| `add_favorite_food(food_id, serving_id, source='FATSECRET', servings=1.0, region_code=None, …)` | Mark a food as a favorite, with the serving to suggest. |
+| `calculate_nutrition_goals(weight_change_type, current_weight_grams, target_weight_grams, weight_change_rate_grams=None, activity_level=None, active_daily_calories=None, …)` | Return the calorie and macro goals Garmin recommends; nothing is saved. |
+| `copy_food_logs(from_date, to_dates, log_ids, target_meal_id=None, target_meal_time=None)` | Copy logged foods to one or more other days. |
+| `create_custom_food(name, serving_unit, number_of_units, calories, nutrients=None, brand_name=None, region_code=None, …)` | Create a custom food with one serving. |
+| `create_custom_meal(name, foods, region_code=None, language_code=None)` | Create a custom meal from foods in Garmin's database. |
+| `create_recipe(name, servings, ingredients, serving_unit='SERVING', brand_name=None, notes=None, …)` | Create a recipe from foods in Garmin's database or your custom foods. |
+| `delete_custom_food(custom_food_id)` | Delete a custom food. |
+| `delete_custom_meal(custom_meal_id)` | Delete a custom meal. |
+| `delete_food_logs(cdate, log_ids)` | Remove logged foods (and quick adds) from a day. |
+| `delete_nutrition_image(item_type, item_id)` | Remove the photo of a custom food, custom meal or recipe. |
+| `delete_recipe(food_id)` | Delete a recipe by its `foodId`. |
+| `get_custom_food(custom_food_id)` | Return one custom food by its `foodId`. |
 | `get_custom_food_serving_units()` | Return the serving units a custom food can use. |
+| `get_custom_foods(query=None, start=0, limit=20)` | List your custom foods (`customFoods`), optionally filtered by name. |
+| `get_custom_meal(custom_meal_id)` | Return one custom meal. |
+| `get_custom_meals(query=None, start=0, limit=20)` | List your custom meals (`customMeals`), optionally filtered by name. |
 | `get_food_autocomplete(query, region_code=None, language_code=None)` | Return search suggestions for a partly typed food name. |
 | `get_micronutrient_guidance(age, gender, is_pregnant=False)` | Return recommended daily micronutrient targets. |
 | `get_nutrition_countries_and_languages()` | Return the food-database countries and languages Garmin supports. |
+| `get_nutrition_favorites(query=None, start=0, limit=50)` | List favorite foods and meals (`consumables`). |
 | `get_nutrition_meals_range(start, end, enabled_only=True)` | Return the meal definitions in effect for each day of a range. |
 | `get_nutrition_metadata(metadata_type='ALL_DEFAULTS')` | Return nutrition reference data: serving units, regions, meals. |
 | `get_recent_foods(cdate=None, meal_id=None, start=0, …)` | Return recently and frequently logged foods as of `cdate`. |
+| `get_recipe(food_id)` | Return one recipe with its ingredients. |
+| `get_recipes(query=None, start=0, limit=20)` | List your recipes (`recipes`), optionally filtered by name. |
 | `get_weekly_calorie_summary(end=None)` | Return calories eaten per week, with goals, for the 52 weeks up to `end`. |
+| `log_custom_meal(cdate, meal_id, custom_meal_id, meal_time=None)` | Log every food of a custom meal to a meal of the day. |
+| `log_food(cdate, meal_id, food_id, serving_id, servings=1.0, source='FATSECRET', meal_time=None, …)` | Log a food to a meal. |
 | `lookup_food_by_barcode(barcode, region_code=None, language_code=None)` | Look up a food by its EAN or UPC barcode. |
+| `move_food_logs(from_date, to_date, log_ids, target_meal_id=None, target_meal_time=None)` | Move logged foods to another day (or another meal on the same day). |
 | `parse_food_description(text, region_code=None, language_code=None)` | Turn a free-text description such as "2 eggs and toast" into foods. |
+| `quick_add_food(cdate, meal_id, calories, name=None, carbs=None, protein=None, …)` | Log calories (and optionally macros in grams) without picking a food. |
+| `recognize_food_image(image_path, region_code=None, language_code=None)` | Ask Garmin which foods are in a meal photo (JPEG). |
+| `remove_favorite_food(food_id)` | Unmark a favorite food. |
 | `search_foods(query, start=0, limit=20, region_code=None, …)` | Search Garmin's food database. |
+| `set_custom_meal_favorite(custom_meal_id, favorite=True)` | Mark or unmark a custom meal as a favorite. |
+| `update_custom_food(custom_food_id, name=None, brand_name=None, serving_unit=None, …)` | Change a custom food's name, brand, serving or nutrient amounts. |
+| `update_custom_meal(custom_meal_id, name=None, foods=None, region_code=None, …)` | Rename a custom meal or replace its foods. |
+| `update_food_log(cdate, log_id, servings=None, serving_id=None, meal_id=None, …)` | Change the amount, serving, meal or time of a logged food. |
+| `update_nutrition_meals(cdate, changes)` | Change meal definitions (name, time window, goals, enabled) from `cdate` on. |
+| `update_nutrition_settings(cdate, changes)` | Change nutrition goals and settings from `cdate` on. |
+| `update_recipe(food_id, name=None, servings=None, ingredients=None, …)` | Change a recipe's name, servings, details or ingredients. |
+| `upload_nutrition_image(item_type, item_id, image_path)` | Add a photo (JPEG or PNG) to a custom food, custom meal or recipe. |
 
 </details>
 <!-- METHODS:END -->
@@ -1091,7 +1123,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 334 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 366 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 
