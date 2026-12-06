@@ -5751,14 +5751,22 @@ def set_sleep_window_data(api: Garmin) -> None:
         current = {}
         for side in ("Start", "End"):
             ms = dto.get(f"sleep{side}TimestampGMT")
-            if ms:
-                current[side] = datetime.datetime.fromtimestamp(ms / 1000, tz)
+            if not ms:
+                continue
+            # Keep each time in the offset Garmin recorded it in (local - GMT),
+            # so a night slept while travelling keeps its wake-up day.
+            local_ms = dto.get(f"sleep{side}TimestampLocal")
+            side_tz = (
+                datetime.timezone(datetime.timedelta(milliseconds=local_ms - ms))
+                if isinstance(local_ms, int | float)
+                else tz
+            )
+            current[side] = datetime.datetime.fromtimestamp(ms / 1000, side_tz)
         if len(current) < 2:
             print(f"❌ No sleep recorded for {cdate}")
             return
-        print(
-            f"Times are in {tz}. Current window: {current['Start']} - {current['End']}"
-        )
+        print(f"Current window: {current['Start']} - {current['End']}")
+        print(f"New times without an offset are read in {tz}.")
         new = {}
         for side in ("Start", "End"):
             value = input(
