@@ -7,7 +7,7 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
-## [Unreleased]
+## [0.3.22] - 2026-12-06
 
 ### Added
 
@@ -35,6 +35,12 @@ page.
 
 - **Lifestyle logging completion over a range**: new `get_lifestyle_logging_stats()` returns, for each day of a range of up to 31 days, how many behaviors were tracked and how many of them were logged. It is the request the Garmin Connect mobile app sends, tested live on a test account with a logged behavior. (#503)
 
+- **Foods can be logged, changed, copied, moved and removed**: new `log_food()`, `update_food_log()`, `delete_food_logs()`, `quick_add_food()` (calories without a food), `copy_food_logs()` and `move_food_logs()` send the requests the web app's food log sends. `recognize_food_image()` returns the foods Garmin finds in a meal photo, as the mobile app's photo logging does. `update_nutrition_meals()` changes meal names, time windows and goals, `update_nutrition_settings()` the calorie and macro goals, and `calculate_nutrition_goals()` returns Garmin's recommended goals without saving them. (#497)
+
+- **Custom foods, custom meals and favorites can be managed**: new `create_custom_food()`, `update_custom_food()` and `delete_custom_food()` (one serving with calories and any of the nutrients in `CUSTOM_FOOD_NUTRIENTS`), with `get_custom_foods()` and `get_custom_food()` to read them. `create_custom_meal()`, `update_custom_meal()` and `delete_custom_meal()` build meals from foods in Garmin's database or your custom foods, `get_custom_meals()` and `get_custom_meal()` read them, and `log_custom_meal()` logs every food of a meal at once, as the web app does. `add_favorite_food()`, `remove_favorite_food()`, `set_custom_meal_favorite()` and `get_nutrition_favorites()` manage favorites, and `upload_nutrition_image()` and `delete_nutrition_image()` add and remove the photo of a custom food or meal. All send the requests the Garmin Connect web app sends; in `demo.py` (Nutrition, options m to C). (#498)
+
+- **Recipes can be created, read, changed and deleted**: new `create_recipe()`, `get_recipes()`, `get_recipe()`, `update_recipe()` and `delete_recipe()`. A recipe is built from foods in Garmin's database or your custom foods and says how many servings it makes; it is addressed by its `foodId`. `update_recipe()` renames it, changes its servings or details, or replaces its ingredients (an ingredient you keep gets its new amount, the others are removed). `upload_nutrition_image()` and `delete_nutrition_image()` now also take `"recipe"`. `PATCH` requests are now supported by the API client. In `demo.py` (Nutrition, options D to H). (#499)
+
 ### Changed
 
 - `set_sleep_window()` now refuses a window of 24 hours or more and a `cdate` that is not the date of `sleep_end` (the day you woke up, in that datetime's timezone), before sending anything. The local timestamps it sends are now in the timezone of your Garmin profile; Garmin recalculated them from that timezone already, so what Garmin shows does not change. (#494)
@@ -45,19 +51,13 @@ page.
 
 ### Fixed
 
-- **The login ticket no longer reaches logs or error messages after MFA**: when the token exchange after an MFA code failed and the fallback request then failed on the network, the raw `requests` error, whose text holds the request URL with its `?ticket=ST-...` login ticket, left `login()` and `resume_login()` unredacted and was logged by `Garmin.login()`. The error is now raised as a `GarminConnectConnectionError` with the ticket redacted and without the original exception attached. With `prompt_mfa`, such a failure now moves on to the next login strategy, as a token rejected after MFA already did, instead of ending `login()`.
+- **The login ticket no longer reaches logs or error messages after MFA**: when the token exchange after an MFA code failed and the fallback request then failed on the network, the raw `requests` error, whose text holds the request URL with its `?ticket=ST-...` login ticket, left `login()` and `resume_login()` unredacted and was logged by `Garmin.login()`. The error is now raised as a `GarminConnectConnectionError` with the ticket redacted and without the original exception attached. With `prompt_mfa`, such a failure now moves on to the next login strategy, as a token rejected after MFA already did, instead of ending `login()`. (#508)
 
 - **`login()` with `return_on_mfa=True` now loads the profile when no MFA is needed**: it returned straight after the credential login, so `display_name`, `profile_id` and the timezone stayed unset and calls that need them failed. A login that installs another account's tokens now also drops the previous account's profile and per-account caches. (#496)
 
 - **Strength workout weights are sent in kilograms**: `create_strength_exercise_step()` and `create_strength_timed_step()` multiplied `weight_kg` by 1000 before sending it, so a 120 kg target showed as 120,000 kg in Garmin Connect. Workout templates take `weightValue` in the unit named by `weightUnit`, so the value is now sent as is. Completed-activity exercise sets still report weight in grams. Tested live by uploading a workout and reading it back. (#505)
 
 - **`example.py` no longer crashes on a day without data**: Garmin sends the summary keys with null values on such a day, so printing the calories raised `TypeError`. Missing values now print as 0 and a missing resting heart rate as n/a. The example also takes "today" from the Garmin profile's timezone (`api.today()`), like the library does, instead of the machine's date. (#495)
-
-- **Foods can be logged, changed, copied, moved and removed**: new `log_food()`, `update_food_log()`, `delete_food_logs()`, `quick_add_food()` (calories without a food), `copy_food_logs()` and `move_food_logs()` send the requests the web app's food log sends. `recognize_food_image()` returns the foods Garmin finds in a meal photo, as the mobile app's photo logging does. `update_nutrition_meals()` changes meal names, time windows and goals, `update_nutrition_settings()` the calorie and macro goals, and `calculate_nutrition_goals()` returns Garmin's recommended goals without saving them. (#497)
-
-- **Custom foods, custom meals and favorites can be managed**: new `create_custom_food()`, `update_custom_food()` and `delete_custom_food()` (one serving with calories and any of the nutrients in `CUSTOM_FOOD_NUTRIENTS`), with `get_custom_foods()` and `get_custom_food()` to read them. `create_custom_meal()`, `update_custom_meal()` and `delete_custom_meal()` build meals from foods in Garmin's database or your custom foods, `get_custom_meals()` and `get_custom_meal()` read them, and `log_custom_meal()` logs every food of a meal at once, as the web app does. `add_favorite_food()`, `remove_favorite_food()`, `set_custom_meal_favorite()` and `get_nutrition_favorites()` manage favorites, and `upload_nutrition_image()` and `delete_nutrition_image()` add and remove the photo of a custom food or meal. All send the requests the Garmin Connect web app sends; in `demo.py` (Nutrition, options m to C). (#498)
-
-- **Recipes can be created, read, changed and deleted**: new `create_recipe()`, `get_recipes()`, `get_recipe()`, `update_recipe()` and `delete_recipe()`. A recipe is built from foods in Garmin's database or your custom foods and says how many servings it makes; it is addressed by its `foodId`. `update_recipe()` renames it, changes its servings or details, or replaces its ingredients (an ingredient you keep gets its new amount, the others are removed). `upload_nutrition_image()` and `delete_nutrition_image()` now also take `"recipe"`. `PATCH` requests are now supported by the API client. In `demo.py` (Nutrition, options D to H). (#499)
 
 ### Development
 
@@ -325,6 +325,7 @@ This release is primarily a security-hardening pass covering authentication, tok
 - Exception messages and debug logs no longer include raw server response bodies, CAS service tickets, or token contents.
 - Hardened the VCR cassette sanitizer (JSON bodies, MFA codes, tickets) and the exercise-catalog generator script against recording or publishing session/account data.
 
+[0.3.22]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.22
 [0.3.21]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.21
 [0.3.20]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.20
 [0.3.19]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.19
