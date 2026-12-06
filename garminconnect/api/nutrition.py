@@ -87,17 +87,10 @@ _REJECTED = (
 # write whose answer was lost), so such a change shows up within this time.
 _LOCALE_TTL = 300.0
 
-# Taken while a method reads a record and sends it back whole, so two such
-# edits from this process can't undo each other.
-_EDIT_LOCK = threading.RLock()
-
 # Taken to check and replace a client's kept locale in one step.
 _LOCALE_LOCK = threading.Lock()
-# Until when an edit that got no answer may still land, by kind (settings,
-# meals, food log, ...). Until then another edit of that kind is refused: it
-# would read a record that may predate the write and send it back whole,
-# undoing it.
-_UNSETTLED: dict[str, float] = {}
+# Taken only to create a client's edit lock and unsettled-write state once.
+_EDIT_STATE_LOCK = threading.Lock()
 
 
 def _query_text(value: Any, name: str) -> str:
@@ -286,40 +279,6 @@ def _note_if_unsure(e: Exception, what: str, where: str) -> None:
         e.add_note(f"Garmin may have applied {what}: check {where} before retrying.")
 
 
-def _check_settled(kind: str) -> None:
-    """Refuse an edit while an unanswered write of that kind may still land."""
-    left = _UNSETTLED.get(kind, 0.0) - monotonic()
-    if left > 0:
-        raise GarminConnectConnectionError(
-            f"An earlier {kind} write got no answer and may still be saved, so "
-            f"this edit could undo it. Check the {kind} and try again in "
-            f"{math.ceil(left)} s."
-        )
-
-
-def _mark_unsettled(kind: str, e: Exception) -> None:
-    """After a failed write without a definite answer, hold edits of its kind."""
-    if not _rejected(e):
-        _UNSETTLED[kind] = monotonic() + _LOCALE_TTL
-
-
-@contextmanager
-def _sending(what: str, where: str, hold: str | None = None) -> Iterator[None]:
-    """Wrap sending a write: an error without a definite answer gets a note.
-
-    With ``hold``, such an error also holds further edits of that kind (see
-    ``_UNSETTLED``). Only the send is wrapped: once Garmin has answered, the
-    write is settled even if its answer can't be read.
-    """
-    try:
-        yield
-    except Exception as e:
-        _note_if_unsure(e, what, where)
-        if hold is not None:
-            _mark_unsettled(hold, e)
-        raise
-
-
 class NutritionMixin(GarminBase):
     """Nutrition: food search and logging, meals, settings and reference data.
 
@@ -328,6 +287,63 @@ class NutritionMixin(GarminBase):
     send its request, or a region and language it read, under the other.
     The calls check for a login only around their own reads.
     """
+
+    def _edit_state(self) -> tuple[Any, dict[str, float]]:
+        """Return this client's edit lock and its unsettled writes, by kind.
+
+        The lock is taken while a method reads a record and sends it back
+        whole, so two such edits on this client can't undo each other. The
+        dict holds until when an edit that got no answer may still land (by
+        kind: settings, meals, food log, ...); until then another edit of
+        that kind is refused, because it would read a record that may predate
+        the write and send it back whole, undoing it. Both belong to one
+        client, so another account's edits are never held or blocked.
+        """
+        state = self.__dict__.get("_nutrition_edit_state")
+        if state is None:
+            with _EDIT_STATE_LOCK:
+                state = self.__dict__.get("_nutrition_edit_state")
+                if state is None:
+                    state = (threading.RLock(), {})
+                    self.__dict__["_nutrition_edit_state"] = state
+        return state
+
+    def _edit_lock(self) -> Any:
+        """Return this client's lock for read-then-write edits."""
+        return self._edit_state()[0]
+
+    def _check_settled(self, kind: str) -> None:
+        """Refuse an edit while an unanswered write of that kind may still land."""
+        left = self._edit_state()[1].get(kind, 0.0) - monotonic()
+        if left > 0:
+            raise GarminConnectConnectionError(
+                f"An earlier {kind} write got no answer and may still be saved, "
+                f"so this edit could undo it. Check the {kind} and try again in "
+                f"{math.ceil(left)} s."
+            )
+
+    def _mark_unsettled(self, kind: str, e: Exception) -> None:
+        """After a failed write without a definite answer, hold edits of its kind."""
+        if not _rejected(e):
+            self._edit_state()[1][kind] = monotonic() + _LOCALE_TTL
+
+    @contextmanager
+    def _sending(
+        self, what: str, where: str, hold: str | None = None
+    ) -> Iterator[None]:
+        """Wrap sending a write: an error without a definite answer gets a note.
+
+        With ``hold``, such an error also holds further edits of that kind
+        (see :meth:`_edit_state`). Only the send is wrapped: once Garmin has
+        answered, the write is settled even if its answer can't be read.
+        """
+        try:
+            yield
+        except Exception as e:
+            _note_if_unsure(e, what, where)
+            if hold is not None:
+                self._mark_unsettled(hold, e)
+            raise
 
     def _meal_time(self, meal_time: str | time | None) -> str:
         """Return ``HH:MM:SS``; the default is the current time in the profile's timezone."""
@@ -376,7 +392,7 @@ class NutritionMixin(GarminBase):
         error says the write may be saved and to check ``where`` first. With
         ``hold``, only a send without a definite answer holds later edits.
         """
-        with _sending(what, where, hold):
+        with self._sending(what, where, hold):
             resp = self.client.put("connectapi", url, json=body)
         return self._accepted(resp, what, where)
 
@@ -792,8 +808,8 @@ class NutritionMixin(GarminBase):
         # Held until the write, so another edit from this process can't change
         # the entry in between and have its change undone. A write that got no
         # answer may still land later, so it holds the next edit for a while.
-        with _EDIT_LOCK:
-            _check_settled("food log")
+        with self._edit_lock():
+            self._check_settled("food log")
             (old,) = self._food_log_items(cdate, [log_id])
             meta = old.get("foodMetaData") or {}
             if not meta.get("foodId"):
@@ -899,7 +915,7 @@ class NutritionMixin(GarminBase):
         ids = _log_ids(log_ids)
         # Held to the end, so a food log update can't read an entry before
         # the copy or move and write it back after.
-        with _EDIT_LOCK:
+        with self._edit_lock():
             return self._bulk_food_logs_locked(
                 action, from_date, to_dates, ids, target_meal_id, target_meal_time
             )
@@ -915,7 +931,7 @@ class NutritionMixin(GarminBase):
     ) -> Any:
         # An update that got no answer may still land; a copy or move made
         # from the entries read now would then carry their old meal.
-        _check_settled("food log")
+        self._check_settled("food log")
         old = self._food_log_items(from_date, ids)
         meal_time = (
             None if target_meal_time is None else self._meal_time(target_meal_time)
@@ -967,7 +983,7 @@ class NutritionMixin(GarminBase):
                 rejected = _rejected(e)
                 if action == "MOVE":
                     # A late move changes the entries an update would read.
-                    _mark_unsettled("food log", e)
+                    self._mark_unsettled("food log", e)
                 later = [i["logId"] for _, rest in pending[n + 1 :] for i in rest]
                 parts = [f"applied: {done}"] if done else []
                 parts.append(
@@ -1132,8 +1148,8 @@ class NutritionMixin(GarminBase):
             if not fields:
                 raise ValueError("each meal change must change a field")
             wanted[meal_key] = fields
-        with _EDIT_LOCK:
-            _check_settled("meals")
+        with self._edit_lock():
+            self._check_settled("meals")
             current = self.connectapi(
                 f"{self.garmin_connect_nutrition_daily_meals}/{cdate}"
             )
@@ -1201,8 +1217,8 @@ class NutritionMixin(GarminBase):
                 "micronutrientsSettings can't be changed here: Garmin rejects "
                 "the block when it is sent back"
             )
-        with _EDIT_LOCK:
-            _check_settled("settings")
+        with self._edit_lock():
+            self._check_settled("settings")
             url = f"{self.garmin_connect_nutrition_daily_settings}/{cdate}"
             current = self.connectapi(url)
             if not isinstance(current, dict) or not current:
@@ -1226,7 +1242,7 @@ class NutritionMixin(GarminBase):
                 # for a while.
                 if not _rejected(e):
                     self._nutrition_uncached_until = monotonic() + _LOCALE_TTL
-                _mark_unsettled("settings", e)
+                self._mark_unsettled("settings", e)
                 _note_if_unsure(e, what, where)
                 raise
             finally:
