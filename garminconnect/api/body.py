@@ -413,6 +413,17 @@ class BodyMixin(GarminBase):
         logger.debug("Requesting weekly weight")
         return self.connectapi(url)
 
+    def get_blood_pressure_categories(self) -> dict[str, Any]:
+        """Return the blood pressure categories used to classify readings.
+
+        GET /bloodpressure-service/bloodpressure/category/level. The response
+        has ``defaultMeasurementCategories`` and per-country
+        ``countryMeasurementCategories`` with each category's limits.
+        """
+        url = f"{self.garmin_connect_blood_pressure_url}/category/level"
+        logger.debug("Requesting blood pressure categories")
+        return self.connectapi(url)
+
     def get_blood_pressure_day(self, cdate: str | None = None) -> dict[str, Any]:
         """Return blood pressure readings for one day.
 
