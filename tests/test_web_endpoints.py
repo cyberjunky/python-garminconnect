@@ -814,7 +814,7 @@ def test_exercise_stats_sends_the_app_request(api, args, path):
     [
         (("2026-10-16", "2026-09-16"), "after"),
         (("16-09-2026", "2026-10-16"), "cdate|start|format|YYYY"),
-        (("2026-09-16", "2026-10-16", "weekly"), "daily' or 'monthly"),
+        (("2026-09-16", "2026-10-16", "weekly"), "aggregation must be one of"),
         (("2026-09-16", "2026-10-16", "daily", "../x"), "letters and underscores"),
         (("2026-09-16", "2026-10-16", "daily", "hiit2"), "letters and underscores"),
         (("2026-09-16", "2026-10-16", "daily", ""), "non-empty"),
@@ -825,4 +825,3 @@ def test_exercise_stats_rejects_bad_arguments(api, args, message):
     with pytest.raises(ValueError, match=message):
         g.get_exercise_stats(*args)
     assert rec.calls == []
-
