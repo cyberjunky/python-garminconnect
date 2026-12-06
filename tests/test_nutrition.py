@@ -1933,3 +1933,50 @@ def test_an_unanswered_write_holds_only_its_own_client(wapi, monkeypatch, clock)
     other = Garmin()
     other._check_settled("food log")
     assert other._edit_lock() is not g._edit_lock()
+
+
+def test_update_nutrition_settings_merges_a_nested_change(wapi):
+    g, rec, client = wapi
+    goals = {"carbs": 40, "fat": 30, "protein": 30}
+    rec.responses[f"{_N}/settings/"] = {
+        **_SETTINGS,
+        "calorieGoal": 2000,
+        "macroGoals": goals,
+    }
+    g.update_nutrition_settings("2026-12-04", {"macroGoals": {"fat": 25}})
+    sent = client.calls[-1][2]["json"]
+    assert sent["macroGoals"] == {"carbs": 40, "fat": 25, "protein": 30}
+    assert sent["calorieGoal"] == 2000
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"calorieGoal": "2400"},
+        {"calorieGoal": True},
+        {"calorieGoal": float("nan")},
+        {"macroGoals": 5},
+        {"macroGoals": {"fat": "x"}},
+        {"enabled": 1},
+    ],
+)
+def test_update_nutrition_settings_refuses_a_wrong_kind_of_value(wapi, changes):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/settings/"] = {
+        **_SETTINGS,
+        "calorieGoal": 2000,
+        "enabled": True,
+        "macroGoals": {"fat": 30},
+    }
+    sent = len(client.calls)
+    with pytest.raises(ValueError):
+        g.update_nutrition_settings("2026-12-04", changes)
+    assert len(client.calls) == sent
+
+
+def test_update_nutrition_meals_checks_times_before_reading(wapi):
+    g, rec, client = wapi
+    reads, sent = len(rec.calls), len(client.calls)
+    with pytest.raises(ValueError, match="HH:MM"):
+        g.update_nutrition_meals("2026-12-04", {11: {"startTime": "25:99"}})
+    assert (len(rec.calls), len(client.calls)) == (reads, sent)

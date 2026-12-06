@@ -129,6 +129,49 @@ def _amount(value: Any, name: str, *, allow_zero: bool = True) -> float:
     return float(value)
 
 
+def _merge_value(old: Any, new: Any, name: str) -> Any:
+    """Check ``new`` against the stored ``old`` value and return what to send."""
+    if isinstance(old, dict):
+        if not isinstance(new, dict):
+            raise ValueError(f"{name} must be a dict")
+        # One level deep: the stored fields not given are kept.
+        return _merge_changes(old, new, name)
+    if isinstance(old, bool):
+        if not isinstance(new, bool):
+            raise ValueError(f"{name} must be True or False")
+    elif isinstance(old, int | float):
+        if new is not None:
+            _amount(new, name)
+    elif isinstance(old, str):
+        if new is not None and not isinstance(new, str):
+            raise ValueError(f"{name} must be a string")
+    elif old is not None and type(new) is not type(old):
+        raise ValueError(f"{name} must be a {type(old).__name__}")
+    elif isinstance(new, dict | list):
+        raise ValueError(f"{name} must be a plain value")
+    return new
+
+
+def _merge_changes(
+    current: dict[str, Any], changes: dict[str, Any], label: str
+) -> dict[str, Any]:
+    """Return ``current`` with ``changes`` applied.
+
+    A field the stored record has must keep its kind of value (a bool stays a
+    bool, a number a finite number, a string a string), and a dict is merged
+    one level deep so its other fields are kept. A field the stored record
+    lacks (Garmin may leave out empty ones) is sent as given.
+    """
+    merged = dict(current)
+    for key, value in changes.items():
+        merged[key] = (
+            _merge_value(current[key], value, f"{label}.{key}")
+            if key in current
+            else value
+        )
+    return merged
+
+
 def _log_ids(value: Any) -> list[str]:
     if isinstance(value, str):
         value = [value]
@@ -1138,10 +1181,12 @@ class NutritionMixin(GarminBase):
                 raise ValueError(f"meal id {meal_key} is given more than once")
             if not isinstance(value, dict) or not value:
                 raise ValueError("each meal change must be a non-empty dict")
-            for time_key in ("startTime", "endTime"):
-                if time_key in value and value[time_key] is None:
-                    raise ValueError(f"{time_key} must be 'HH:MM' or 'HH:MM:SS'")
             fields = dict(value)
+            for time_key in ("startTime", "endTime"):
+                if time_key in fields:
+                    if fields[time_key] is None:
+                        raise ValueError(f"{time_key} must be 'HH:MM' or 'HH:MM:SS'")
+                    fields[time_key] = self._meal_time(fields[time_key])
             given_id = fields.pop("mealId", meal_key)
             if type(given_id) is not int or given_id != meal_key:
                 raise ValueError("mealId cannot be changed")
@@ -1161,14 +1206,20 @@ class NutritionMixin(GarminBase):
                 )
             meals = []
             for old in current["meals"]:
-                meal = dict(old)
-                fields = wanted.pop(int(meal.get("mealId") or 0), None)
-                if fields is not None:
-                    for key in ("startTime", "endTime"):
-                        if key in fields:
-                            fields[key] = self._meal_time(fields[key])
-                    meal.update(fields)
-                meals.append(meal)
+                if not isinstance(old, dict):
+                    meals.append(old)  # sent back as read
+                    continue
+                try:
+                    stored_id = _coerce_positive_id(old.get("mealId"), "mealId")
+                except ValueError:
+                    meals.append(old)  # not a meal this call can match
+                    continue
+                fields = wanted.pop(stored_id, None)
+                meals.append(
+                    old
+                    if fields is None
+                    else _merge_changes(old, fields, f"meal {stored_id}")
+                )
             if wanted:
                 raise ValueError(f"no meal with id(s) {sorted(wanted)} on {cdate}")
             body = {
@@ -1226,7 +1277,7 @@ class NutritionMixin(GarminBase):
             # Garmin rejects its own micronutrientsSettings block when it is sent
             # back unchanged, and leaving it out keeps it as it is.
             current.pop("micronutrientsSettings", None)
-            body = {**current, **changes}
+            body = _merge_changes(current, changes, "settings")
             what, where = f"the settings from {cdate}", f"the settings for {cdate}"
             logger.debug("Updating nutrition settings from %s", cdate)
             try:
