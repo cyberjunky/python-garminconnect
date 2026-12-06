@@ -35,10 +35,12 @@ clock.
 | `get_running_economy(cdate=None)` | `GET /metrics-service/metrics/runningeconomy/latest/{date}` | Empty without a capable device. | yes (empty) |
 | `get_running_economy_range(start, end, aggregation="daily")` | `GET /metrics-service/metrics/runningeconomy/{daily\|weekly}?startDate&endDate` | | yes (empty) |
 | `get_stamina_curve(cdate=None, sport_type="running")` | `GET /metrics-service/metrics/stamina-curve/latest?calendarDate&sportType` | | yes (empty) |
+| `get_stamina_curve_change(start, end)` | `GET /metrics-service/metrics/stamina-curve/earliest-and-latest?startDate&endDate` | From the mobile app. Empty dict (204) when the range has no curve. | yes (empty) |
+| `get_manual_stress_levels(start, end)` | `GET /metrics-service/metrics/manualstresslevel/daily/{start}/{end}` | From the mobile app: stress levels logged by hand, `calendarDate` and `manualStressLevel`. | yes (empty) |
 | `get_endurance_score(start, end=None, aggregation="weekly")` | `GET /metrics-service/metrics/endurancescore/stats?startDate&endDate&aggregation` | Existing method; `aggregation` (`daily`/`weekly`) is new. | yes |
 
 Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2}`
-(date semantics unclear) and the internal `manualstresslevel` path.
+(date semantics unclear).
 
 ## Biometrics (`biometric-service`, `userprofile-service/biometric`)
 
@@ -62,6 +64,7 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_power_curve(start, end, sport="cycling")` | `GET /fitnessstats-service/powerCurve?startDate&endDate&sport` | | yes (empty) |
 | `get_available_metrics(start, end, activity_types=None)` | `GET /fitnessstats-service/activity/availableMetrics?startDate&endDate[&activityType]` | Which metrics `get_progress_summary_between_dates` can return. | yes |
 | `get_one_rep_max(cdate=None, exercise_type=None)` | `GET /fitnessstats-service/vbt-stats/one-rep-max[/{exerciseType}]/current/{date}` | | yes (empty) |
+| `get_exercise_stats(start, end, aggregation="daily", activity_type="strength_training")` | `GET /fitnessstats-service/fitnessstats/activity/exercises/{daily\|monthly}/{activityType}?startDate&endDate` | From the mobile app: per day or month, `exerciseSummaries` with `category`, `subCategory`, `totalSets`, `totalReps`, `totalVolume`, `maxWeight`. Ranges over a year were accepted. | yes |
 | `get_one_rep_max_history(exercise_type, start, end, aggregation="daily")` | `GET /fitnessstats-service/vbt-stats/one-rep-max/{exerciseType}/{daily\|monthly}?startDate&endDate` | 404 when the exercise has no data. | no |
 | `get_fitness_age_details(cdate=None)` | `GET /fitnessage-service/fitnessage/v2/{date}` | Components and achievable fitness age. | yes |
 | `get_fitness_age_daily(start, end)` | `GET /fitnessage-service/stats/daily/{start}/{end}` | | yes |
@@ -111,10 +114,22 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_weekly_activity_stats(start, end, group_by_activity_type=True)` | `GET /userstats-service/activities/weekly/{displayName}?fromWeekStartDate&untilWeekStartDate&grpActType` | | yes |
 | `get_user_statistics()` | `GET /userstats-service/statistics/{displayName}` | Totals per activity type. | yes |
 | `get_daily_sleep(cdate=None, non_sleep_buffer_minutes=60)` | `GET /sleep-service/sleep/dailySleepData?date[&nonSleepBufferMinutes]` | The Sleep page's current call; `get_sleep_data` keeps the wellness-service variant. | yes |
-| `set_sleep_window(cdate, sleep_start, sleep_end)` | `GET /sleep-service/sleep/dailySleep?date`, then `PUT /sleep-service/sleep/dailySleep/{id}` with the whole record | The web app's "Edit sleep" dialog. Only the four start/end timestamps change (`…GMT` in UTC milliseconds, `…Local` as the wall-clock time encoded as UTC); URL and method from the web app's code; the record is sent back with the four timestamps replaced. Garmin answers 200 with a JSON body and recalculates the night. Returns the record read back. | yes (end time moved with the same request; this method verified writing an unchanged window) |
+| `set_sleep_window(cdate, sleep_start, sleep_end)` | `GET /sleep-service/sleep/dailySleep?date`, then `PUT /sleep-service/sleep/dailySleep/{id}` with the whole record | The web app's "Edit sleep" dialog. Only the four start/end timestamps change (`…GMT` in UTC milliseconds, `…Local` as the wall-clock time in the profile's timezone encoded as UTC; Garmin recomputes the local times from the profile's timezone anyway); URL and method from the web app's code; the record is sent back with the four timestamps replaced. Garmin answers 200 with a JSON body and recalculates the night. Returns the record read back. | yes (end time moved with the same request; this method verified writing an unchanged window) |
+| `create_sleep_window(cdate, sleep_start, sleep_end)` | `GET /sleep-service/sleep/dailySleep?date`, then `POST /sleep-service/sleep/dailySleep` | The web app's "Add sleep" body: `calendarDate`, the two `…GMT` timestamps, `sleepTimeSeconds`, `napTimeSeconds` 0, `sleepWindowConfirmed`, `userProfilePK`, `sleepWindowConfirmationType` `manually_confirmed`. Refuses a day that already has sleep, because Garmin would replace it silently. A night cannot be deleted (`DELETE` answers 405). Returns the record read back; its `id` is the start timestamp. | yes |
+| `set_sleep_note(cdate, note)` / `delete_sleep_note(cdate)` | `PUT`/`DELETE /sleep-service/sleep/dailySleep/{date}/note` `{"userNote"}` | `PUT` echoes the body, `DELETE` answers 204. `GET` on this path answers 405; read the note from `dailySleepDTO.userNote` of `get_sleep_data`/`get_daily_sleep`. | yes |
 | `get_naps(cdate=None, include_overlaps=True)` | `GET /sleep-service/sleep/naps/{date}?includeOverlaps` | | yes (empty) |
+| `add_nap(nap_start, nap_end)` | `POST /sleep-service/sleep/nap` | Body as the web app sends it: `napStartTimestampGMT`/`napEndTimestampGMT` (`YYYY-MM-DDTHH:MM:SS.0` in GMT), `napStartTimeOffset`/`napEndTimeOffset` in minutes from GMT to the profile's local time, `napTimeSec`, `calendarDate`, `userProfilePK`, `napSource` 2. Garmin answers 400 for a nap that does not end today in the profile's timezone, lasts under 5 minutes or over 3 hours, or overlaps another nap. Echoes the saved nap. | yes |
+| `set_nap_window(cdate, current_start, nap_start, nap_end)` | `GET /sleep-service/sleep/naps/{date}`, then `PUT /sleep-service/sleep/nap/{date}/{oldStartMs}/{oldEndMs}` | The nap is found by its start; the PUT carries the `add_nap` body with the new times (and the nap's `deviceId`), as the web app sends. Answers 204. | yes |
+| `delete_nap(cdate, nap_start)` | `DELETE /sleep-service/sleep/nap/{date}/{napStartMs}` | Answers 204. | yes |
 | `get_sleep_stats_weekly(end=None, weeks=52)` | `GET /sleep-service/stats/sleep/weekly/{end}/{weeks}` | | yes |
 | `get_sleep_stats_overall(start, end)` | `GET /sleep-service/stats/sleep/overall/{start}/{end}` | | yes |
+| `get_body_battery_message()` | `GET /wellness-service/wellness/bodyBattery/messagingToday` | From the mobile app; takes no date and answers for today. | yes |
+| `get_pushes_goal(cdate=None)` | `GET /wellness-service/wellness/wellness-goals/consolidated/pushes/{date}` | From the mobile app: device vs. user pushes goal (wheelchair mode). | yes |
+| `get_health_status(cdate=None)` | `GET /healthstatus-service/healthstatus/summary/{date}` | From the mobile app. Empty dict (204) when the day has no Health Status. | yes (empty) |
+| `get_health_status_range(start, end)` | `GET /healthstatus-service/healthstatus/summary/{start}/{end}` | From the mobile app. | yes (empty) |
+
+| `get_sleep_scores_daily(start, end)` | `GET /sleep-service/stats/daily/sleep/score/{start}/{end}` | Garmin answers 400 for dates more than 85 days apart, so longer ranges are read in 84-day pieces. Days without a scored night are left out. | yes (empty) |
+| `get_sleep_scores_weekly(end=None, weeks=52)` | `GET /sleep-service/stats/weekly/sleep/score/{end}/{weeks}` | `weeks` is 1 to 52; Garmin answers 400 above that. Weeks without a scored night are left out. | yes (empty) |
 
 ## Health Snapshot (`wellnessactivity-service`)
 
@@ -167,6 +182,7 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_blood_pressure_day(cdate=None)` | `GET /bloodpressure-service/bloodpressure/dayview/{date}` | | yes (empty) |
 | `get_daily_last_blood_pressure(start, end)` | `GET /bloodpressure-service/bloodpressure/daily/last/{start}/{end}` | | yes (empty) |
 | `get_weekly_blood_pressure(end=None)` | `GET /bloodpressure-service/bloodpressure/weeklyRange/{end-363d}/{end}` | Same 52-week rule. | yes (empty) |
+| `get_blood_pressure_categories()` | `GET /bloodpressure-service/bloodpressure/category/level` | From the mobile app: category limits, default and per country. | yes |
 | `update_blood_pressure(measurement, *, notes)` | `PUT /bloodpressure-service/bloodpressure` with the measurement object | Garmin stores only the changed `notes`; value changes are echoed but not saved — delete and re-add to correct values. | yes |
 
 ## ECG (`https://ghs.garmin.com/ghs/ecg/v1`)
@@ -208,6 +224,11 @@ feature get a 404.
 | `get_user_profile_base()` | `GET /userprofile-service/userprofile/userProfileBase` | | yes |
 | `get_privacy_settings()` | `GET /privacysettings-service/privacy-settings` | | yes |
 | `get_usage_indicators()` | `GET /web-gateway/snapshot/usageIndicators` | Which features the account's devices support. | yes |
+| `get_consent_feature(feature_type)` | `GET /gdprconsent-service/feature/{featureType}` | Types the web app reads: `UPLOAD`, `INSIGHTS`, `ADAPTIVE_TRAINING_PLAN`, `PRODUCT_IMPROVEMENT_DATA_USAGE`, `AUTO_ACTIVITY_DETECTION`, `POPULARITY_ROUTING`, `CONNECT_AUTO_APPROVE_FOLLOWER`. | yes |
+| `get_upload_consent()` / `has_upload_consent()` | `GET /gdprconsent-service/feature/UPLOAD` | Granted only when `userOption` is `opt-in` (`sourceType: CUSTOMER`); an account that never answered returns `opt-out` (`sourceType: DEFAULT`), one that declined `opt-out` (`sourceType: CUSTOMER`). `consentEnforcementState` was `HARD` on EU and US accounts alike. | yes |
+| `get_consent_text(consent_type_id="DI_CONNECT_UPLOAD", locale="en-US")` | `GET https://connect.<domain>/consentTextServices/consentText?consentTypeId&locale` | A list; each item's `version` is the `consentVersion` that grant and decline send, `consentCopyBlocks` the dialog text. Served by `connect.<domain>`, not connectapi. | yes |
+| `grant_upload_consent(consent_version=None, locale="en-US")` | `POST /gdprconsent-service/consent/grant` `{"consentTypeId": "DI_CONNECT_UPLOAD", "consentLocale", "consentVersion"}` | What "Agree" sends; the version is read from `get_consent_text()` when omitted. Reply has `consentState: GRANTED`. Cannot be undone with the library: declining is then refused (406). The device upload preference (`account.deviceSync`) is a separate call. | yes |
+| `decline_upload_consent(consent_version=None, locale="en-US")` | `POST /gdprconsent-service/consent/revoke/DI_CONNECT_UPLOAD/false` `{"consentTypeId": "DI_CONNECT_UPLOAD", "clientIndicator": false, "consentLocale", "consentVersion"}` | What "Do Not Agree" sends; reply has `consentState: REVOKED`, `deleteStatus: NOT_REQUIRED` (no data deleted). The trailing `false` is fixed. Undo with `grant_upload_consent()`. Only before consent is granted: afterwards Garmin answers 406 "Deletion Prompt Required". | yes |
 | `update_user_settings(settings)` | `PUT /userprofile-service/userprofile/user-settings/` with the settings object | Overlaid on `get_user_profile()`; `userData` merged one level deep. | yes (unchanged object) |
 | `set_primary_training_device(device_id)` | `PUT /userprofile-service/userprofile/user-settings/primary-training-device` `{"deviceId"}` | | yes |
 | `set_primary_activity_tracker(device_id)` | `PUT /device-service/deviceservice/device-info/{deviceId}/primary-activity-tracker` (no body needed) | The web app's "Primary Wearable": source of steps, stress and sleep. Independent of the primary training device. Read back with `get_primary_training_device()` (`primaryWearableDevice`). | yes |
@@ -232,6 +253,12 @@ feature get a 404.
 | `get_activity_swim_details(activity_id, maxchart=2000, maxpoly=4000)` | `GET /activity-service/activity/{id}/swimDetails?maxChartSize&maxPolylineSize` | Pool swims use this instead of `/details`. | yes (empty) |
 | `get_activity_map_details(activity_id, maxpoly=4000, max_heat_map=4000)` | `GET /activity-service/activity/{id}/mapdetails?maxPolylineSize&maxHeatMapSize` | Polyline + heat map without charts. | yes |
 | `get_activity_polyline(activity_id)` | `GET /activity-service/activity/polyline/{id}` | Encoded `gPolyline`. | yes |
+| `get_activity_polyline_full_resolution(activity_id)` | `GET /activity-service/activity/{id}/polyline/full-resolution` | From the mobile app: every point as `[timestamp_ms, lat, lon]`, plus `minLat`/`maxLat`/`minLon`/`maxLon`. | yes |
+| `get_activity_time_in_gear(activity_id)` | `GET /activity-service/activity/{id}/timeInGear` | From the mobile app. Only rides with electronic shifting have data. | yes (empty) |
+| `get_activity_stamina_time_in_zones(activity_id, metric="speed")` | `GET /activity-service/activity/{id}/stamina-time-in-zones/{speed\|power}` | From the mobile app. | yes (empty) |
+| `get_activity_connect_iq_fields(activity_id)` | `GET /activity-service/activity/{id}/connectIQDisplayInfo` | From the mobile app. | yes (empty) |
+| `get_activity_workouts(activity_id)` | `GET /activity-service/activity/{id}/workouts` | From the mobile app: workouts linked to the activity. | yes (empty) |
+| `get_activity_type_for_fit_sport(sport, sub_sport=0)` | `GET /activity-service/activity/activityType/{sport}/{subSport}` | From the mobile app: FIT `sport`/`sub_sport` to `typeId`/`typeKey`. | yes |
 | `get_activity_power_curve(activity_id)` | `GET /activity-service/activity/{id}/powerCurve` | | yes (empty) |
 | `get_adjacent_activities(activity_id)` | `GET /activity-service/activity/{id}/prev` + `/next` | `{"previous", "next"}` ids. | yes |
 | `get_activity_event_types()` | `GET /activity-service/activity/eventTypes` | | yes |
@@ -355,6 +382,7 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 | `request_reload(cdate, device_id=None)` | Optional device id appended to the path. |
 | `get_next_scheduled_workout()` | Docstring corrected: adaptive-plan sessions are available via `get_scheduled_workouts_by_period`. |
 | `today()`, `now()`, `get_user_timezone()` | New helpers; every default date/timestamp the library fills in now uses the profile timezone. |
+| All API calls | HTTP 412 Precondition Failed with a reason code raises `GarminConnectConsentRequiredError`, a subclass of `GarminConnectConnectionError`; a 412 without one stays a `GarminConnectConnectionError`. Garmin returns 412 when the account has not granted upload consent; its `reason_code` is the body's `reasonCode` (for file uploads, `detailedImportResult.failures[].messages[].code`), 1 when the owner declined and 2 when they never answered. Verified with `create_manual_activity()` on every account tested, and code 1 with `upload_activity()` on an account that declined; fixed by `grant_upload_consent()`. |
 
 ## Differences found and deliberately kept
 
