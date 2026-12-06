@@ -25,9 +25,15 @@ page.
 
 - **Sleep scores per day and per week**: `get_sleep_scores_daily(start, end)`, which reads ranges over 85 days in pieces, and `get_sleep_scores_weekly(end, weeks)` for up to 52 weeks. (#494)
 
+- **Upload consent can be checked**: new `get_consent_feature(feature_type)` reads one of the account's consent records (`GET /gdprconsent-service/feature/{featureType}`), `get_upload_consent()` reads the `UPLOAD` record, and `has_upload_consent()` returns True only when its `userOption` is `opt-in`. Garmin Connect asks the account owner to agree to this before it stores uploaded data; it was seen on both EU and US accounts. (#493)
+
+- **Upload consent can be granted or declined**: `get_consent_text(consent_type_id="DI_CONNECT_UPLOAD", locale="en-US")` reads the consent text and its current `version` (`GET https://connect.garmin.com/consentTextServices/consentText`). `grant_upload_consent()` sends what the web app's "Agree" sends (`POST /gdprconsent-service/consent/grant`), and `decline_upload_consent()` sends what "Do Not Agree" sends (`POST /gdprconsent-service/consent/revoke/DI_CONNECT_UPLOAD/false`), which keeps the account's data and only works before consent is granted (afterwards Garmin answers 406); uploads may be refused until consent is granted again. Both use the newest version listed in the consent text unless `consent_version` is given, accept locales such as `en-US` or `es-419`, and neither changes the device upload preference. Granting cannot be undone with the library: afterwards declining is refused, and withdrawing consent in Garmin Connect deletes the account's data. (#493)
+
 ### Changed
 
 - `set_sleep_window()` now refuses a window of 24 hours or more and a `cdate` that is not the date of `sleep_end` (the day you woke up, in that datetime's timezone), before sending anything. The local timestamps it sends are now in the timezone of your Garmin profile; Garmin recalculated them from that timezone already, so what Garmin shows does not change. (#494)
+
+- **Missing upload consent has its own error**: Garmin answers HTTP 412 Precondition Failed with a reason code when the account has not granted upload consent (seen on `create_manual_activity()` for every account tested), and that now raises `GarminConnectConsentRequiredError` instead of a plain `GarminConnectConnectionError`. A 412 without a reason code is some other precondition and stays a `GarminConnectConnectionError`. Its `reason_code` is Garmin's `reasonCode` (for file uploads, the code of the upload's failure message): 1 when the account owner declined, 2 when they never answered. For file uploads only code 1 has been seen. Fix it with `grant_upload_consent()` or by agreeing in Garmin Connect, and check it with `has_upload_consent()`. It subclasses `GarminConnectConnectionError`, so existing handlers keep working, and `import_activity()` and `upload_activity()` pass it on unchanged instead of wrapping it. (#493)
 
 ### Fixed
 
