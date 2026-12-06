@@ -45,6 +45,8 @@ page.
 
 - **`example.py` no longer crashes on a day without data**: Garmin sends the summary keys with null values on such a day, so printing the calories raised `TypeError`. Missing values now print as 0 and a missing resting heart rate as n/a. The example also takes "today" from the Garmin profile's timezone (`api.today()`), like the library does, instead of the machine's date. (#495)
 
+- **Foods can be logged, changed, copied, moved and removed**: new `log_food()`, `update_food_log()`, `delete_food_logs()`, `quick_add_food()` (calories without a food), `copy_food_logs()` and `move_food_logs()` send the requests the web app's food log sends. `recognize_food_image()` returns the foods Garmin finds in a meal photo, as the mobile app's photo logging does. `update_nutrition_meals()` changes meal names, time windows and goals, `update_nutrition_settings()` the calorie and macro goals, and `calculate_nutrition_goals()` returns Garmin's recommended goals without saving them. (#497)
+
 ## [0.3.21] - 2026-11-28
 
 ### Added
