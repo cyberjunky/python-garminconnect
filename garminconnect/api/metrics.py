@@ -615,6 +615,21 @@ class MetricsMixin(GarminBase):
         logger.debug("Requesting stamina curve")
         return self.connectapi(url, params=params)
 
+    def get_stamina_curve_change(self, start: str, end: str) -> dict[str, Any]:
+        """Return the earliest and latest stamina curves within a date range.
+
+        GET /metrics-service/metrics/stamina-curve/earliest-and-latest
+        ?startDate&endDate, which the app uses to show how stamina changed
+        over a period. Empty dict when the range has no stamina curve (Garmin
+        answers 204).
+        """
+        start, end = _validate_date_range(start, end)
+        url = (
+            f"{self.garmin_connect_metrics_base_url}/stamina-curve/earliest-and-latest"
+        )
+        logger.debug("Requesting stamina curve change")
+        return self.connectapi(url, params={"startDate": start, "endDate": end})
+
     def update_heart_rate_zones(self, zones: list[dict[str, Any]]) -> Any:
         """Write heart rate zones for one or more sports.
 
