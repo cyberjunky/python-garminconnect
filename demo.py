@@ -5741,6 +5741,49 @@ def _parse_local_time(
     return parsed
 
 
+def _recorded_sleep_window(
+    dto: dict, cdate: str, profile_tz: datetime.tzinfo | None
+) -> dict[str, datetime.datetime]:
+    """Return a night's start and end, shown in the offset it was recorded in.
+
+    Garmin's local timestamps give the offset (local - GMT), so a night slept
+    while travelling keeps its wake-up day. Some accounts get that offset
+    doubled, so half of it, then the profile's timezone, are tried too; the
+    first real UTC offset that puts the wake-up on ``cdate`` is used. The
+    instants are never changed, only how they are shown.
+    """
+    gmt = {side: dto.get(f"sleep{side}TimestampGMT") for side in ("Start", "End")}
+    if not all(isinstance(ms, int | float) and ms for ms in gmt.values()):
+        return {}
+    local = {side: dto.get(f"sleep{side}TimestampLocal") for side in ("Start", "End")}
+
+    def zone(side: str, divisor: int) -> datetime.tzinfo | None:
+        ms = local[side]
+        if not isinstance(ms, int | float):
+            return None
+        offset = datetime.timedelta(milliseconds=(ms - gmt[side]) / divisor)
+        if abs(offset) > datetime.timedelta(hours=14):
+            return None
+        return datetime.timezone(offset)
+
+    candidates = [
+        {side: zone(side, 1) for side in gmt},
+        {side: zone(side, 2) for side in gmt},
+        dict.fromkeys(gmt, profile_tz),
+    ]
+    window: dict[str, datetime.datetime] = {}
+    for zones in candidates:
+        if None in zones.values() and zones is not candidates[-1]:
+            continue
+        window = {
+            side: datetime.datetime.fromtimestamp(gmt[side] / 1000, zones[side])
+            for side in gmt
+        }
+        if window["End"].date().isoformat() == cdate:
+            break
+    return window
+
+
 def set_sleep_window_data(api: Garmin) -> None:
     """Change when a night's sleep started and ended."""
     try:
@@ -5748,20 +5791,7 @@ def set_sleep_window_data(api: Garmin) -> None:
         cdate = cdate.strip() or _today()
         dto = (api.get_daily_sleep(cdate) or {}).get("dailySleepDTO") or {}
         tz = api.now().tzinfo
-        current = {}
-        for side in ("Start", "End"):
-            ms = dto.get(f"sleep{side}TimestampGMT")
-            if not ms:
-                continue
-            # Keep each time in the offset Garmin recorded it in (local - GMT),
-            # so a night slept while travelling keeps its wake-up day.
-            local_ms = dto.get(f"sleep{side}TimestampLocal")
-            side_tz = (
-                datetime.timezone(datetime.timedelta(milliseconds=local_ms - ms))
-                if isinstance(local_ms, int | float)
-                else tz
-            )
-            current[side] = datetime.datetime.fromtimestamp(ms / 1000, side_tz)
+        current = _recorded_sleep_window(dto, cdate, tz)
         if len(current) < 2:
             print(f"❌ No sleep recorded for {cdate}")
             return
