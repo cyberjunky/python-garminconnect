@@ -56,3 +56,34 @@ def test_kept_wake_time_stays_on_the_wake_up_day(monkeypatch):
     # Same instant as recorded, and still dated the day you woke up.
     assert end == _END
     assert end.date().isoformat() == cdate
+
+
+def test_doubled_local_offset_keeps_the_wake_up_day():
+    # A UTC-8 night whose local timestamps carry the offset twice (-16 h).
+    pst = dt.timezone(dt.timedelta(hours=-8))
+    start = dt.datetime(2026, 1, 14, 23, 0, tzinfo=pst)
+    end = dt.datetime(2026, 1, 15, 7, 0, tzinfo=pst)
+    doubled = -16 * 3600 * 1000
+    dto = {
+        "sleepStartTimestampGMT": _ms(start),
+        "sleepEndTimestampGMT": _ms(end),
+        "sleepStartTimestampLocal": _ms(start) + doubled,
+        "sleepEndTimestampLocal": _ms(end) + doubled,
+    }
+    window = demo._recorded_sleep_window(
+        dto, "2026-01-15", ZoneInfo("Europe/Amsterdam")
+    )
+    assert window == {"Start": start, "End": end}
+    assert window["End"].date().isoformat() == "2026-01-15"
+    assert window["End"].utcoffset() == dt.timedelta(hours=-8)
+
+
+def test_missing_local_timestamps_fall_back_to_the_profile_timezone():
+    dto = {
+        "sleepStartTimestampGMT": _ms(_START),
+        "sleepEndTimestampGMT": _ms(_END),
+    }
+    tokyo = ZoneInfo("Asia/Tokyo")
+    window = demo._recorded_sleep_window(dto, "2026-01-15", tokyo)
+    assert window == {"Start": _START, "End": _END}
+    assert window["End"].tzinfo is tokyo
