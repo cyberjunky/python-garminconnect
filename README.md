@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **295 API methods** organized into **16 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **323 API methods** organized into **16 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,16 +52,16 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 373 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 401 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
-- **User & Profile**: 8 methods (basic user info, settings)
-- **Daily Health & Activity**: 31 methods (today's health data plus daily calories, resting HR and sleep ranges, editing when a night started and ended, lifestyle logging)
+- **User & Profile**: 14 methods (basic user info, settings, upload consent)
+- **Daily Health & Activity**: 42 methods (today's health data plus daily calories, resting HR and sleep ranges, editing when a night started and ended, Health Status, today's Body Battery message, stress logged by hand, blood pressure categories, adding and editing a night of sleep, sleep notes, naps, lifestyle logging)
 - **Advanced Health Metrics**: 35 methods (fitness metrics, HRV, VO2, FTP range, training readiness, training zones, running tolerance, training load balance, daily training status, activity training load)
-- **Historical Data & Trends**: 29 methods (date range queries, weekly aggregates)
+- **Historical Data & Trends**: 33 methods (date range queries, weekly aggregates, strength totals per exercise, stamina curve change, sleep scores)
 - **Activities & Workouts**: 39 methods (comprehensive activity, workout management, typed workout uploads including strength and swim CSS targets, in-place edit, scheduling, push to device, import, activity type/subtype filtering, earliest-upcoming-workout lookup, activity photos: list, add and remove)
 - **Body Composition & Weight**: 11 methods (weight tracking, body composition)
-- **Goals & Achievements**: 24 methods (challenges, badges, goals)
+- **Goals & Achievements**: 25 methods (challenges, badges, goals, wheelchair pushes goal)
 - **Device & Technical**: 14 methods (device info, settings)
 - **Gear & Equipment**: 13 methods (gear management, tracking, creation)
 - **Hydration & Wellness**: 30 methods (hydration, nutrition, blood pressure, menstrual reads and writes, Jet Lag Adviser trips)
@@ -69,7 +69,7 @@ Make your selection:
 - **Training Plans & Calendar**: 23 methods (calendar weeks/years/events, upcoming and primary race events, active plans and plan tasks, plans, plan by ID, typed strength workout uploads including timed sets, exercise catalog search, in-place workout editing, push to device, workout scheduling management)
 - **Golf**: 5 methods (scorecard summary, scorecard detail, shot data, club stats, user stats)
 - **Activity Editing**: 3 methods (set activity description, set strength-activity exercise sets)
-- **Activity Details & Courses**: 13 methods (laps, rounds, step/jump/swim details, map and polyline, activity search, courses)
+- **Activity Details & Courses**: 19 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses)
 - **Dogs**: 12 methods (dog profiles, breeds, stats, create/edit/retire/delete, photo upload, dogs on activities)
 
 ### Interactive Features
@@ -133,30 +133,36 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (295 API methods)
+python3 ./demo.py      # comprehensive demo (323 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-373 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+401 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
-<details><summary><b>Login, profile & account</b> (22)</summary>
+<details><summary><b>Login, profile & account</b> (28)</summary>
 
 | Method | Description |
 | --- | --- |
 | `connectapi(path, **kwargs)` | Send a GET to a Connect API path and return the decoded JSON. |
 | `connectwebproxy(path, **kwargs)` | Send a GET to a Connect API path (legacy alias of `connectapi`). |
+| `decline_upload_consent(consent_version=None, locale='en-US')` | Decline upload consent without deleting any data. |
 | `download(path, **kwargs)` | Download raw bytes from a Connect API path. |
+| `get_consent_feature(feature_type)` | Return the account's consent record for one feature. |
+| `get_consent_text(consent_type_id='DI_CONNECT_UPLOAD', locale='en-US')` | Return the text of a consent, including the version to agree to. |
 | `get_full_name()` | Return full name of the authenticated user. |
 | `get_personal_information(include_biometric=True, include_vo2max=True)` | Return personal information: `userInfo` (birth date, gender, locale, timeZone, country), `biometricProfile` and VO2 max. |
 | `get_privacy_settings()` | Return the account's activity, profile and wellness privacy settings. |
 | `get_unit_system()` | Return the user's unit system (e.g. metric). |
+| `get_upload_consent()` | Return the account's upload consent record. |
 | `get_usage_indicators()` | Return which features the account's devices and data support. |
 | `get_user_profile()` | Return the user settings (user data, units, formats, sleep times). |
 | `get_user_profile_base()` | Return the base profile record (names, birth date, create date, ...). |
 | `get_user_timezone()` | Return the IANA timezone name from the user's Garmin profile. |
 | `get_userprofile_settings()` | Return the user profile settings (display name, locale, preferences). |
+| `grant_upload_consent(consent_version=None, locale='en-US')` | Grant upload consent (storage and processing of uploaded data). |
+| `has_upload_consent()` | Return True when the account owner has granted upload consent. |
 | `login(tokenstore=None)` | Log in with saved tokens or credentials and load the user profile. |
 | `logout(tokenstore=None)` | Clear in-memory auth state and any cached tokens on disk. |
 | `now()` | Return the current time as an aware datetime in the user's timezone. |
@@ -170,22 +176,27 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 
 </details>
 
-<details><summary><b>Daily health & wellness</b> (85)</summary>
+<details><summary><b>Daily health & wellness</b> (97)</summary>
 
 | Method | Description |
 | --- | --- |
 | `add_hydration_data(value_in_ml, timestamp=None, cdate=None)` | Log a hydration intake in ml (negative values subtract). |
 | `add_jetlag_trip(start_date, end_date, flights)` | Create a Jet Lag Adviser trip. |
+| `add_nap(nap_start, nap_end)` | Add a nap. |
 | `clear_lifestyle_behavior_log(behavior_id, cdate)` | Remove a day's log entry for a lifestyle behavior. |
 | `create_lifestyle_behaviors(behaviors)` | Create custom lifestyle behaviors and return them. |
+| `create_sleep_window(cdate, sleep_start, sleep_end)` | Add a night of sleep to a day that has none. |
 | `delete_jetlag_trip(trip_id)` | Delete a Jet Lag Adviser trip. |
 | `delete_lifestyle_behaviors(behavior_ids)` | Delete custom lifestyle behaviors. |
+| `delete_nap(cdate, nap_start)` | Delete a nap. |
+| `delete_sleep_note(cdate)` | Remove the note from a day's sleep. |
 | `download_health_snapshot(requested_date)` | Download the Health Snapshot ZIP file for a calendar date. |
 | `download_health_snapshot_session(cdate, snapshot_uuid)` | Download one Health Snapshot session as a FIT file. |
 | `get_all_day_events(cdate)` | Return available daily events data 'cdate' format 'YYYY-MM-DD'. |
 | `get_all_day_stress(cdate)` | Return available all day stress data 'cdate' format 'YYYY-MM-DD'. |
 | `get_body_battery(startdate, enddate=None)` | Return body battery values by day for 'startdate' format 'YYYY-MM-DD' through enddate 'YYYY-MM-DD'. |
 | `get_body_battery_events(cdate)` | Return body battery events for date 'cdate' format 'YYYY-MM-DD'. |
+| `get_body_battery_message()` | Return the data behind today's Body Battery message in the app. |
 | `get_calorie_summary(start, end, current_date=None)` | Return daily nutrition totals per meal with goals for a date range. |
 | `get_calories_daily(start, end)` | Return daily active + resting (BMR) calories for a date range. |
 | `get_daily_body_battery_stats(start, end)` | Return the daily Body Battery low/high values. |
@@ -208,6 +219,8 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `get_health_snapshot_epochs(snapshot_uuid)` | Return the per-epoch samples (HR, HRV, SpO2, ...) of a Health Snapshot. |
 | `get_health_snapshots(cdate=None)` | Return Health Snapshot sessions recorded on a day. |
 | `get_health_snapshots_range(start, end)` | Return Health Snapshot sessions recorded in a date range. |
+| `get_health_status(cdate=None)` | Return Health Status for a day (default today). |
+| `get_health_status_range(start, end)` | Return Health Status summaries for each day in a date range. |
 | `get_heart_rates(cdate)` | Fetch available heart rates data 'cDate' format 'YYYY-MM-DD'. |
 | `get_hourly_intensity_minutes(end=None, days=7)` | Return intensity minutes per hour for up to 7 days ending at `end`. |
 | `get_hrv_data(cdate)` | Return HRV (Heart Rate Variability) data for 'cdate' format 'YYYY-MM-DD'. |
@@ -221,6 +234,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `get_lifestyle_behaviors(cdate)` | Return every lifestyle logging behavior, built-in and custom. |
 | `get_lifestyle_logging_data(cdate)` | Return lifestyle logging data for 'cdate' format 'YYYY-MM-DD'. |
 | `get_lifetime_totals()` | Return lifetime totals (distance, steps, calories, active days, ...). |
+| `get_manual_stress_levels(start, end)` | Return the stress levels the user logged by hand in a date range. |
 | `get_monthly_steps(end=None, months=12)` | Return monthly step totals for `months` months ending at `end`. |
 | `get_monthly_wellness_stats(start, end, metric_ids=None)` | Return monthly wellness metrics (default: resting heart rate, id 60). |
 | `get_naps(cdate=None, include_overlaps=True)` | Return naps recorded on a day. |
@@ -233,6 +247,8 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `get_rhr_day(cdate)` | Return resting heart rate data for 'cdate' format 'YYYY-MM-DD'. |
 | `get_sleep_daily(start, end)` | Fetch daily sleep summaries for 'start' and 'end' format 'YYYY-MM-DD'. |
 | `get_sleep_data(cdate)` | Return sleep data for 'cdate' format 'YYYY-MM-DD'. |
+| `get_sleep_scores_daily(start, end)` | Return the sleep score of each day from `start` to `end`. |
+| `get_sleep_scores_weekly(end=None, weeks=52)` | Return the average sleep score of each of `weeks` weeks up to `end`. |
 | `get_sleep_stats_overall(start, end)` | Return overall sleep statistics (averages) for a date range. |
 | `get_sleep_stats_weekly(end=None, weeks=52)` | Return weekly sleep statistics (`overallStats` + per-week values). |
 | `get_spo2_data(cdate)` | Return available SpO2 data 'cdate' format 'YYYY-MM-DD'. |
@@ -254,6 +270,8 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `get_weekly_wellness_stats(start, end, metric_ids=None)` | Return weekly wellness metrics (default: resting heart rate, id 60). |
 | `log_lifestyle_behavior(behavior_id, cdate, logged=True, amount=None, sub_type_amounts=None)` | Log a lifestyle behavior for a day, replacing that day's entry. |
 | `set_lifestyle_auto_logging(enabled)` | Turn lifestyle auto-logging on or off. |
+| `set_nap_window(cdate, current_start, nap_start, nap_end)` | Move a nap to new start and end times. |
+| `set_sleep_note(cdate, note)` | Set the note on a day's sleep. |
 | `set_sleep_window(cdate, sleep_start, sleep_end)` | Change when the night recorded for a day started and ended. |
 | `set_steps_goal(steps, cdate=None)` | Set a manual daily step goal, or return to the device's automatic goal. |
 | `set_tracked_lifestyle_behaviors(behavior_ids, cdate=None)` | Set which lifestyle behaviors are tracked from a date on. |
@@ -262,7 +280,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 
 </details>
 
-<details><summary><b>Performance metrics</b> (46)</summary>
+<details><summary><b>Performance metrics</b> (48)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -277,6 +295,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `get_cycling_ftp()` | Return cycling Functional Threshold Power (FTP) information. |
 | `get_daily_training_status(cdate)` | Return the training status for a single day for the current user. |
 | `get_endurance_score(startdate, enddate=None, aggregation='weekly')` | Return endurance score by day for 'startdate' format 'YYYY-MM-DD' through enddate 'YYYY-MM-DD'. |
+| `get_exercise_stats(start, end, aggregation='daily', activity_type='strength_training')` | Return the totals per exercise of strength (or other set-based) workouts. |
 | `get_fitness_age_daily(start, end)` | Return daily Fitness Age history (fitness age, RHR, body fat, ...). |
 | `get_fitness_age_details(cdate=None)` | Return Fitness Age with its components and achievable targets. |
 | `get_fitness_age_weekly(end=None, weeks=52)` | Return weekly Fitness Age history for `weeks` weeks ending at `end`. |
@@ -305,6 +324,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `get_running_tolerance(startdate, enddate, aggregation='weekly')` | Return running tolerance data for date range. |
 | `get_spo2_acclimation_data(cdate=None)` | Return daily pulse ox readings together with acclimation values. |
 | `get_stamina_curve(cdate=None, sport_type='running')` | Return the latest stamina curve for `sport_type` (`running`/`cycling`). |
+| `get_stamina_curve_change(start, end)` | Return the earliest and latest stamina curves within a date range. |
 | `get_training_four_week_load_balance(cdate)` | Return training load balance (load focus) data for the current user. |
 | `get_training_readiness(cdate)` | Return training readiness data for 'cdate' format 'YYYY-MM-DD'. |
 | `get_training_readiness_range(start, end)` | Return training readiness entries for a date range. |
@@ -315,7 +335,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 
 </details>
 
-<details><summary><b>Weight, body composition & blood pressure</b> (22)</summary>
+<details><summary><b>Weight, body composition & blood pressure</b> (23)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -326,6 +346,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `delete_weigh_in(weight_pk, cdate)` | Delete one weigh-in. |
 | `delete_weigh_ins(cdate, delete_all=False)` | Delete the weigh-ins on 'cdate' (all of them only with `delete_all=True`). |
 | `get_blood_pressure(startdate, enddate=None)` | Return blood pressure by day for 'startdate' format 'YYYY-MM-DD' through enddate 'YYYY-MM-DD'. |
+| `get_blood_pressure_categories()` | Return the blood pressure categories used to classify readings. |
 | `get_blood_pressure_day(cdate=None)` | Return blood pressure readings for one day. |
 | `get_body_composition(startdate, enddate=None)` | Return available body composition data for 'startdate' format 'YYYY-MM-DD' through enddate 'YYYY-MM-DD'. |
 | `get_daily_last_blood_pressure(start, end)` | Return the last blood pressure reading of each day in a range. |
@@ -344,7 +365,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 
 </details>
 
-<details><summary><b>Activities</b> (49)</summary>
+<details><summary><b>Activities</b> (55)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -358,6 +379,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `get_activities_by_date(startdate, enddate=None, activitytype=None, sortorder=None)` | Return activities between two dates, optionally filtered by type. |
 | `get_activities_fordate(fordate)` | Return available activities for date. |
 | `get_activity(activity_id)` | Return activity summary, including basic splits. |
+| `get_activity_connect_iq_fields(activity_id)` | Return display info for the Connect IQ data fields of an activity. |
 | `get_activity_details(activity_id, maxchart=2000, maxpoly=4000)` | Return activity details. |
 | `get_activity_event_types()` | Return the activity event types (race, training, recreation, ...). |
 | `get_activity_exercise_sets(activity_id)` | Return activity exercise sets. |
@@ -367,17 +389,22 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `get_activity_laps(activity_id)` | Return the laps of an activity (`lapDTOs`). |
 | `get_activity_map_details(activity_id, maxpoly=4000, max_heat_map=4000)` | Return the polyline and heat map of an activity without the charts. |
 | `get_activity_polyline(activity_id)` | Return the encoded track polyline of an activity (`gPolyline`). |
+| `get_activity_polyline_full_resolution(activity_id)` | Return every recorded track point of an activity. |
 | `get_activity_power_in_timezones(activity_id)` | Return the time spent in each power zone during an activity. |
 | `get_activity_rounds(activity_id)` | Return rounds with their exercise sets (HIIT, boxing, ...). |
 | `get_activity_segments(activity_id)` | Return the segments matched in an activity. |
 | `get_activity_split_summaries(activity_id)` | Return activity split summaries. |
 | `get_activity_splits(activity_id)` | Return activity splits. |
+| `get_activity_stamina_time_in_zones(activity_id, metric='speed')` | Return the time spent in each stamina zone, by speed or by power. |
 | `get_activity_step_details(activity_id)` | Return the per-workout-step details of a structured workout activity. |
 | `get_activity_subsecond_details(activity_id, maxchart=2000)` | Return sub-second samples (only when `metadataDTO.hasSubsecondData`). |
 | `get_activity_swim_details(activity_id, maxchart=2000, maxpoly=4000)` | Return details for a lap-swimming activity. |
+| `get_activity_time_in_gear(activity_id)` | Return the time spent in each bike gear. |
+| `get_activity_type_for_fit_sport(sport, sub_sport=0)` | Return the Connect activity type for a FIT sport and sub-sport. |
 | `get_activity_typed_splits(activity_id)` | Return typed activity splits. |
 | `get_activity_types()` | Return all activity types and their parent types. |
 | `get_activity_weather(activity_id)` | Return activity weather. |
+| `get_activity_workouts(activity_id)` | Return the workouts linked to an activity. |
 | `get_adjacent_activities(activity_id)` | Return the ids of the previous and next activity (`None` when absent). |
 | `get_available_metrics(start, end, activity_types=None)` | Return which progress-summary metrics have data per activity type. |
 | `get_fastest_splits(start, end, activity_type='running', number_of_bests=10)` | Return the fastest splits (best times per distance) in a date range. |
@@ -473,7 +500,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 
 </details>
 
-<details><summary><b>Goals, badges & challenges</b> (27)</summary>
+<details><summary><b>Goals, badges & challenges</b> (28)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -500,6 +527,7 @@ python3 ./demo.py      # comprehensive demo (295 API methods)
 | `get_personal_record_candidates()` | Return personal-record candidates awaiting confirmation. |
 | `get_personal_record_types()` | Return the personal-record type definitions (id, key, sport, bounds). |
 | `get_personal_records_for_activity(activity_id)` | Return personal records set by one activity. |
+| `get_pushes_goal(cdate=None)` | Return the effective wheelchair pushes goal for a day (device vs. user goal). |
 | `get_steps_goal(cdate=None)` | Return the effective step goal for a day (device vs. user goal). |
 | `get_user_goals()` | Return the user's wellness goals (steps, weight, calories, ...). |
 | `get_weight_goal(start, end)` | Return the weight goal(s) in effect over a date range. |
@@ -1045,7 +1073,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 295 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 323 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 

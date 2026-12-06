@@ -5,7 +5,7 @@ path and query parameters each method sends, which is what matters for
 compatibility with Garmin's undocumented API.
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 import requests
@@ -242,6 +242,66 @@ def test_dog_urls_use_gcx_cn_host_for_china():
     assert g.garmin_connect_pet_photo_url == (
         "https://gcx.garmin.cn/family-api/profile-service/profile/pet"
     )
+
+
+def test_consent_feature_path_and_rejected_types(api):
+    g, rec = api
+    g.get_consent_feature("insights")
+    assert _last(rec)[1] == "/gdprconsent-service/feature/INSIGHTS"
+    g.get_upload_consent()
+    assert _last(rec)[1] == "/gdprconsent-service/feature/UPLOAD"
+    for bad in ("DEVICE_UPLOAD", "../UPLOAD", "UPLOAD/x", "", None):
+        with pytest.raises(ValueError):
+            g.get_consent_feature(bad)
+
+
+@pytest.mark.parametrize(
+    ("option", "source", "granted"),
+    [("opt-in", "CUSTOMER", True), ("opt-out", "DEFAULT", False)],
+)
+def test_has_upload_consent_needs_opt_in(api, option, source, granted):
+    g, rec = api
+    rec.result = {
+        "featureType": "UPLOAD",
+        "userOption": option,
+        "sourceType": source,
+        "consentTypeId": "DI_CONNECT_UPLOAD",
+        "consentEnforcementState": "HARD",
+        "deleteStatus": "NOT_APPLICABLE",
+    }
+    assert g.has_upload_consent() is granted
+
+
+def test_consent_text_url_params_and_rejected_inputs(api):
+    g, rec = api
+    g.get_consent_text()
+    _, path, kw = _last(rec)
+    assert path == "https://connect.garmin.com/consentTextServices/consentText"
+    assert kw["params"] == {"consentTypeId": "DI_CONNECT_UPLOAD", "locale": "en-US"}
+    g.get_consent_text("di_connect_upload", "nl-NL")
+    assert _last(rec)[2]["params"] == {
+        "consentTypeId": "DI_CONNECT_UPLOAD",
+        "locale": "nl-NL",
+    }
+    g.get_consent_text(locale="es-419")
+    assert _last(rec)[2]["params"]["locale"] == "es-419"
+    sent = len(rec.calls)
+    for bad_type in ("UPLOAD", "DI_CONNECT_UPLOAD/x", "", None):
+        with pytest.raises(ValueError):
+            g.get_consent_text(bad_type)
+    for bad_locale in (
+        "en",
+        "en_US",
+        "EN-us",
+        "en-US&x=1",
+        "../en-US",
+        "es-4190",
+        "",
+        None,
+    ):
+        with pytest.raises(ValueError):
+            g.get_consent_text(locale=bad_locale)
+    assert len(rec.calls) == sent
 
 
 def test_client_accepts_only_garmin_hosts_for_absolute_urls():
@@ -790,6 +850,693 @@ def test_upload_dog_photo_sends_photo_part(writer, monkeypatch, tmp_path):
     monkeypatch.setattr(g.client, "post", fail)
     with pytest.raises(requests.ConnectionError):
         g.upload_dog_photo(4242, str(photo))
+
+
+# --- Strength totals per exercise ----------------------------------------------
+
+_EXERCISES = "/fitnessstats-service/fitnessstats/activity/exercises"
+
+
+@pytest.mark.parametrize(
+    ("args", "path"),
+    [
+        ((), f"{_EXERCISES}/daily/strength_training"),
+        (("monthly",), f"{_EXERCISES}/monthly/strength_training"),
+        (("daily", "HIIT"), f"{_EXERCISES}/daily/hiit"),
+        (("monthly", " strength_training "), f"{_EXERCISES}/monthly/strength_training"),
+    ],
+)
+def test_exercise_stats_sends_the_app_request(api, args, path):
+    g, rec = api
+    rec.result = [{"calendarDate": "2026-10-01", "exerciseSummaries": []}]
+    assert g.get_exercise_stats("2026-09-16", "2026-10-16", *args) == rec.result
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == {"startDate": "2026-09-16", "endDate": "2026-10-16"}
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (("2026-10-16", "2026-09-16"), "after"),
+        (("16-09-2026", "2026-10-16"), "cdate|start|format|YYYY"),
+        (("2026-09-16", "2026-10-16", "weekly"), "aggregation must be one of"),
+        (("2026-09-16", "2026-10-16", "daily", "../x"), "letters and underscores"),
+        (("2026-09-16", "2026-10-16", "daily", "hiit2"), "letters and underscores"),
+        (("2026-09-16", "2026-10-16", "daily", ""), "non-empty"),
+    ],
+)
+def test_exercise_stats_rejects_bad_arguments(api, args, message):
+    g, rec = api
+    with pytest.raises(ValueError, match=message):
+        g.get_exercise_stats(*args)
+
+
+# --- Activity details and dives ----------------------------------------------
+
+_ACT = "/activity-service/activity"
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "kwargs", "path", "params"),
+    [
+        (
+            "get_activity_polyline_full_resolution",
+            (123,),
+            {},
+            f"{_ACT}/123/polyline/full-resolution",
+            None,
+        ),
+        ("get_activity_time_in_gear", ("123",), {}, f"{_ACT}/123/timeInGear", None),
+        (
+            "get_activity_stamina_time_in_zones",
+            (123,),
+            {},
+            f"{_ACT}/123/stamina-time-in-zones/speed",
+            None,
+        ),
+        (
+            "get_activity_stamina_time_in_zones",
+            (123, "power"),
+            {},
+            f"{_ACT}/123/stamina-time-in-zones/power",
+            None,
+        ),
+        (
+            "get_activity_connect_iq_fields",
+            (123,),
+            {},
+            f"{_ACT}/123/connectIQDisplayInfo",
+            None,
+        ),
+        ("get_activity_workouts", (123,), {}, f"{_ACT}/123/workouts", None),
+        ("get_activity_type_for_fit_sport", (1,), {}, f"{_ACT}/activityType/1/0", None),
+        (
+            "get_activity_type_for_fit_sport",
+            (2, 7),
+            {},
+            f"{_ACT}/activityType/2/7",
+            None,
+        ),
+    ],
+)
+def test_activity_detail_reads_send_the_app_request(
+    api, method, args, kwargs, path, params
+):
+    g, rec = api
+    rec.result = {"ok": True}
+    assert getattr(g, method)(*args, **kwargs) == {"ok": True}
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == params
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_activity_polyline_full_resolution",
+        "get_activity_time_in_gear",
+        "get_activity_stamina_time_in_zones",
+        "get_activity_connect_iq_fields",
+        "get_activity_workouts",
+    ],
+)
+@pytest.mark.parametrize("bad", [0, -1, "../1", "12a", 1.5, None])
+def test_activity_detail_reads_reject_bad_ids(api, method, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(bad)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (
+            lambda g: g.get_activity_stamina_time_in_zones(1, "heart"),
+            "metric must be one of",
+        ),
+        (lambda g: g.get_activity_type_for_fit_sport(-1), "sport"),
+        (lambda g: g.get_activity_type_for_fit_sport(1, -1), "sub_sport"),
+        (lambda g: g.get_activity_type_for_fit_sport("1"), "sport"),
+    ],
+)
+def test_activity_detail_reads_reject_bad_arguments(api, call, message):
+    g, rec = api
+    with pytest.raises(ValueError, match=message):
+        call(g)
+    assert rec.calls == []
+
+
+# --- Health Status and other health reads ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "path", "params"),
+    [
+        (
+            "get_health_status",
+            ("2026-10-15",),
+            "/healthstatus-service/healthstatus/summary/2026-10-15",
+            None,
+        ),
+        (
+            "get_health_status",
+            (),
+            "/healthstatus-service/healthstatus/summary/2026-10-16",
+            None,
+        ),
+        (
+            "get_health_status_range",
+            ("2026-10-01", "2026-10-16"),
+            "/healthstatus-service/healthstatus/summary/2026-10-01/2026-10-16",
+            None,
+        ),
+        (
+            "get_body_battery_message",
+            (),
+            "/wellness-service/wellness/bodyBattery/messagingToday",
+            None,
+        ),
+        (
+            "get_manual_stress_levels",
+            ("2026-10-01", "2026-10-16"),
+            "/metrics-service/metrics/manualstresslevel/daily/2026-10-01/2026-10-16",
+            None,
+        ),
+        (
+            "get_stamina_curve_change",
+            ("2026-10-01", "2026-10-16"),
+            "/metrics-service/metrics/stamina-curve/earliest-and-latest",
+            {"startDate": "2026-10-01", "endDate": "2026-10-16"},
+        ),
+        (
+            "get_blood_pressure_categories",
+            (),
+            "/bloodpressure-service/bloodpressure/category/level",
+            None,
+        ),
+        (
+            "get_pushes_goal",
+            (),
+            "/wellness-service/wellness/wellness-goals/consolidated/pushes/2026-10-16",
+            None,
+        ),
+        (
+            "get_pushes_goal",
+            ("2026-10-02",),
+            "/wellness-service/wellness/wellness-goals/consolidated/pushes/2026-10-02",
+            None,
+        ),
+    ],
+)
+def test_health_reads_send_the_app_request(api, method, args, path, params):
+    g, rec = api
+    rec.result = {"ok": True}
+    assert getattr(g, method)(*args) == {"ok": True}
+    verb, sent, kw = _last(rec)
+    assert (verb, sent) == ("GET", path)
+    assert kw.get("params") == params
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_health_status_range",
+        "get_manual_stress_levels",
+        "get_stamina_curve_change",
+    ],
+)
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-10-16", "2026-10-01"),
+        ("2026-13-01", "2026-10-16"),
+        ("2026-10-01", "../x"),
+        ("2026-10-01", None),
+    ],
+)
+def test_health_range_reads_reject_bad_dates(api, method, start, end):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(start, end)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize("method", ["get_health_status", "get_pushes_goal"])
+@pytest.mark.parametrize("bad", ["2026-02-30", "16-10-2026", "2026-10-16/x", 20261016])
+def test_health_day_reads_reject_bad_dates(api, method, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        getattr(g, method)(bad)
+    assert rec.calls == []
+
+
+def test_sleep_note_set_and_delete(writer):
+    g, calls = writer
+    assert g.set_sleep_note("2026-11-25", "Late coffee") == {"userNote": "Late coffee"}
+    assert calls[-1][:2] == ("PUT", "/sleep-service/sleep/dailySleep/2026-11-25/note")
+    assert calls[-1][2]["json"] == {"userNote": "Late coffee"}
+    g.set_sleep_note("2026-11-25", "")
+    assert calls[-1][2]["json"] == {"userNote": ""}
+    assert g.delete_sleep_note("2026-11-25") is None
+    assert calls[-1][:2] == (
+        "DELETE",
+        "/sleep-service/sleep/dailySleep/2026-11-25/note",
+    )
+    assert "json" not in calls[-1][2]
+
+
+@pytest.mark.parametrize(
+    ("call", "args"),
+    [
+        ("set_sleep_note", ("2026-11-25", None)),
+        ("set_sleep_note", ("2026-11-25", 5)),
+        ("set_sleep_note", ("2026/11/25", "x")),
+        ("delete_sleep_note", ("2026-02-30",)),
+    ],
+)
+def test_sleep_note_rejects_bad_input_without_request(writer, call, args):
+    g, calls = writer
+    with pytest.raises(ValueError):
+        getattr(g, call)(*args)
+    assert calls == []
+
+
+CET = timezone(timedelta(hours=1))  # Europe/Amsterdam, the writer's profile, in winter
+
+
+def test_set_sleep_window_local_times_follow_the_profile_timezone(writer, monkeypatch):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: {"id": 7})
+    # The same instants given in UTC: Garmin shows them in the profile's
+    # timezone, so the local timestamps are the Amsterdam wall clock.
+    g.set_sleep_window(
+        "2026-01-15",
+        datetime(2026, 1, 14, 22, 30, tzinfo=UTC),
+        datetime(2026, 1, 15, 6, 0, tzinfo=UTC),
+    )
+    sent = calls[-1][2]["json"]
+    assert sent["sleepStartTimestampGMT"] == 1768429800000  # 22:30 UTC
+    assert sent["sleepStartTimestampLocal"] == 1768433400000  # 23:30 Amsterdam
+    assert sent["sleepEndTimestampLocal"] == 1768460400000  # 07:00 Amsterdam
+
+
+@pytest.mark.parametrize("call", ["set_sleep_window", "create_sleep_window"])
+def test_sleep_window_rejects_long_windows_and_wrong_day(writer, monkeypatch, call):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: {"id": 7})
+    start = datetime(2026, 1, 14, 23, 30, tzinfo=CET)
+    for cdate, end, match in (
+        ("2026-01-15", start + timedelta(hours=24), "shorter than 24 hours"),
+        ("2026-01-14", datetime(2026, 1, 15, 7, 0, tzinfo=CET), "day you wake up"),
+        # 00:30 UTC on the 15th is still the 15th in Amsterdam, not the 14th.
+        (
+            "2026-01-14",
+            datetime(2026, 1, 15, 0, 30, tzinfo=UTC),
+            r"day you wake up \(2026-01-15\)",
+        ),
+    ):
+        with pytest.raises(ValueError, match=match):
+            getattr(g, call)(cdate, start, end)
+    assert calls == []
+
+
+def test_create_sleep_window_posts_the_web_app_body(writer, monkeypatch):
+    g, calls = writer
+    reads = []
+
+    def fake_get(path, **kw):
+        reads.append((path, kw))
+        # No night yet: Garmin answers a record of nulls.
+        return {"id": None} if len(reads) == 1 else {"id": 1768429800000}
+
+    monkeypatch.setattr(g, "connectapi", fake_get)
+    out = g.create_sleep_window(
+        "2026-01-15",
+        datetime(2026, 1, 14, 23, 30, tzinfo=CET),
+        datetime(2026, 1, 15, 7, 0, tzinfo=CET),
+    )
+    assert reads[0] == (
+        "/sleep-service/sleep/dailySleep",
+        {"params": {"date": "2026-01-15"}},
+    )
+    assert calls[-1][:2] == ("POST", "/sleep-service/sleep/dailySleep")
+    assert calls[-1][2]["json"] == {
+        "calendarDate": "2026-01-15",
+        "sleepStartTimestampGMT": 1768429800000,
+        "sleepEndTimestampGMT": 1768456800000,
+        "sleepTimeSeconds": 27000,
+        "napTimeSeconds": 0,
+        "sleepWindowConfirmed": True,
+        "userProfilePK": 4242,
+        "sleepWindowConfirmationType": "manually_confirmed",
+    }
+    assert reads[1] == reads[0]  # read back after the write
+    assert out == {"id": 1768429800000}
+
+
+def test_sleep_window_takes_the_wake_day_from_sleep_end(writer, monkeypatch):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: {"id": 7})
+    # A night in Tokyo ending 07:00 on the 15th is the 15th there, though it
+    # is still the 14th in Amsterdam, the profile's timezone.
+    jst = timezone(timedelta(hours=9))
+    g.set_sleep_window(
+        "2026-01-15",
+        datetime(2026, 1, 14, 23, 0, tzinfo=jst),
+        datetime(2026, 1, 15, 7, 0, tzinfo=jst),
+    )
+    assert calls[-1][1] == "/sleep-service/sleep/dailySleep/7"
+
+
+@pytest.mark.parametrize("answer", [None, [], "x"])
+def test_create_sleep_window_sends_nothing_on_an_unexpected_read(
+    writer, monkeypatch, answer
+):
+    from garminconnect import GarminConnectConnectionError
+
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: answer)
+    with pytest.raises(GarminConnectConnectionError):
+        g.create_sleep_window(
+            "2026-01-15",
+            datetime(2026, 1, 14, 23, 30, tzinfo=CET),
+            datetime(2026, 1, 15, 7, 0, tzinfo=CET),
+        )
+    assert calls == []
+
+
+def test_create_sleep_window_refuses_a_day_with_sleep(writer, monkeypatch):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: {"id": 1768429800000})
+    with pytest.raises(ValueError, match="already has sleep"):
+        g.create_sleep_window(
+            "2026-01-15",
+            datetime(2026, 1, 14, 23, 30, tzinfo=CET),
+            datetime(2026, 1, 15, 7, 0, tzinfo=CET),
+        )
+    assert calls == []
+
+
+def test_add_nap_sends_gmt_times_and_minute_offsets(writer, monkeypatch):
+    g, calls = writer
+    out = g.add_nap(
+        datetime(2026, 1, 15, 14, 0, tzinfo=CET),
+        datetime(2026, 1, 15, 14, 45, tzinfo=CET),
+    )
+    assert calls[-1][:2] == ("POST", "/sleep-service/sleep/nap")
+    body = calls[-1][2]["json"]
+    assert body == {
+        "calendarDate": "2026-01-15",
+        "userProfilePK": 4242,
+        "napTimeSec": 2700,
+        "napStartTimestampGMT": "2026-01-15T13:00:00.0",
+        "napEndTimestampGMT": "2026-01-15T13:45:00.0",
+        "napStartTimeOffset": 60,
+        "napEndTimeOffset": 60,
+        "napSource": 2,
+    }
+    assert out == body  # Garmin echoes the saved nap
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        (datetime(2026, 1, 15, 14, 0), datetime(2026, 1, 15, 14, 45)),  # naive
+        (
+            datetime(2026, 1, 15, 14, 0, tzinfo=CET),
+            datetime(2026, 1, 15, 14, 4, tzinfo=CET),
+        ),  # under 5 minutes
+        (
+            datetime(2026, 1, 15, 12, 0, tzinfo=CET),
+            datetime(2026, 1, 15, 15, 1, tzinfo=CET),
+        ),  # over 3 hours
+        (
+            datetime(2026, 1, 15, 14, 45, tzinfo=CET),
+            datetime(2026, 1, 15, 14, 0, tzinfo=CET),
+        ),  # reversed
+        ("2026-01-15T14:00:00+01:00", datetime(2026, 1, 15, 14, 45, tzinfo=CET)),
+        (
+            datetime(2026, 1, 15, 14, 0, 0, 900000, tzinfo=CET),
+            datetime(2026, 1, 15, 14, 45, tzinfo=CET),
+        ),  # Garmin keeps nap times to the second
+    ],
+)
+def test_add_nap_rejects_bad_times_without_request(writer, start, end):
+    g, calls = writer
+    with pytest.raises(ValueError):
+        g.add_nap(start, end)
+    assert calls == []
+
+
+NAP = {
+    "userProfilePK": 4242,
+    "deviceId": None,
+    "calendarDate": "2026-01-15",
+    "napTimeSec": 1800,
+    "napStartTimestampGMT": "2026-01-15T13:00:00",
+    "napEndTimestampGMT": "2026-01-15T13:30:00",
+    "napFeedback": None,
+    "napSource": None,
+    "napStartTimeOffset": 60,
+    "napEndTimeOffset": 60,
+    "createTimestampGMT": "2026-01-15T13:31:00.123",
+}
+
+
+@pytest.mark.parametrize(
+    "current_start",
+    ["2026-01-15T13:00:00", datetime(2026, 1, 15, 14, 0, tzinfo=CET)],
+)
+def test_set_nap_window_reads_the_nap_and_puts_new_times(
+    writer, monkeypatch, current_start
+):
+    g, calls = writer
+    reads = []
+
+    def fake_get(path, **kw):
+        reads.append(path)
+        return [dict(NAP)]
+
+    monkeypatch.setattr(g, "connectapi", fake_get)
+    assert (
+        g.set_nap_window(
+            "2026-01-15",
+            current_start,
+            datetime(2026, 1, 15, 15, 0, tzinfo=CET),
+            datetime(2026, 1, 15, 15, 40, tzinfo=CET),
+        )
+        is not None  # the fake echoes the body; Garmin itself answers 204
+    )
+    assert reads == ["/sleep-service/sleep/naps/2026-01-15"]
+    assert calls[-1][:2] == (
+        "PUT",
+        # the nap's old start and end, 13:00 and 13:30 GMT
+        "/sleep-service/sleep/nap/2026-01-15/1768482000000/1768483800000",
+    )
+    # The web app sends a fresh body, not the record it read.
+    assert calls[-1][2]["json"] == {
+        "calendarDate": "2026-01-15",
+        "userProfilePK": 4242,
+        "napTimeSec": 2400,
+        "napStartTimestampGMT": "2026-01-15T14:00:00.0",
+        "napEndTimestampGMT": "2026-01-15T14:40:00.0",
+        "napStartTimeOffset": 60,
+        "napEndTimeOffset": 60,
+        "napSource": 2,
+    }
+
+
+def test_set_nap_window_keeps_the_device_and_needs_an_end(writer, monkeypatch):
+    g, calls = writer
+    nap = NAP | {"deviceId": 3300001}
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: [dict(nap)])
+    new = (
+        datetime(2026, 1, 15, 15, 0, tzinfo=CET),
+        datetime(2026, 1, 15, 15, 40, tzinfo=CET),
+    )
+    g.set_nap_window("2026-01-15", "2026-01-15T13:00:00", *new)
+    assert calls[-1][2]["json"]["deviceId"] == 3300001
+    calls.clear()
+    nap = NAP | {"napEndTimestampGMT": None}
+    with pytest.raises(ValueError, match="no end time"):
+        g.set_nap_window("2026-01-15", "2026-01-15T13:00:00", *new)
+    assert calls == []
+
+
+def test_set_nap_window_raises_when_no_nap_starts_there(writer, monkeypatch):
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: [dict(NAP)])
+    with pytest.raises(ValueError, match="no nap on 2026-01-15"):
+        g.set_nap_window(
+            "2026-01-15",
+            "2026-01-15T12:00:00",
+            datetime(2026, 1, 15, 15, 0, tzinfo=CET),
+            datetime(2026, 1, 15, 15, 40, tzinfo=CET),
+        )
+    assert calls == []
+
+
+def test_delete_nap(writer):
+    g, calls = writer
+    assert g.delete_nap("2026-01-15", "2026-01-15T13:00:00") is None
+    assert calls[-1][:2] == (
+        "DELETE",
+        "/sleep-service/sleep/nap/2026-01-15/1768482000000",
+    )
+    g.delete_nap("2026-01-15", datetime(2026, 1, 15, 14, 0, tzinfo=CET))
+    assert calls[-1][1].endswith("/1768482000000")
+    for bad in (
+        "13:00",
+        "2026-01-15 13:00",
+        None,
+        1768482000000,
+        datetime(2026, 1, 15, 14, 0, 0, 900000, tzinfo=CET),
+    ):
+        with pytest.raises(ValueError):
+            g.delete_nap("2026-01-15", bad)
+    with pytest.raises(ValueError):
+        g.delete_nap("15.01.2026", "2026-01-15T13:00:00")
+    assert len(calls) == 2
+
+
+def test_sleep_scores(monkeypatch):
+    g = Garmin()
+    seen = []
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: seen.append(path) or [])
+    monkeypatch.setattr(g, "today", lambda: date(2026, 1, 15))
+    assert g.get_sleep_scores_daily("2026-01-01", "2026-01-15") == []
+    g.get_sleep_scores_weekly()
+    g.get_sleep_scores_weekly("2026-01-10", 12)
+    assert seen == [
+        "/sleep-service/stats/daily/sleep/score/2026-01-01/2026-01-15",
+        "/sleep-service/stats/weekly/sleep/score/2026-01-15/52",
+        "/sleep-service/stats/weekly/sleep/score/2026-01-10/12",
+    ]
+    for bad in (
+        lambda: g.get_sleep_scores_daily("2026-01-15", "2026-01-01"),
+        lambda: g.get_sleep_scores_weekly("2026-01-10", 0),
+        lambda: g.get_sleep_scores_weekly("2026-01-10", 53),
+    ):
+        with pytest.raises(ValueError):
+            bad()
+    assert len(seen) == 3
+
+
+def test_sleep_scores_daily_reads_long_ranges_in_pieces(monkeypatch):
+    g = Garmin()
+    seen = []
+
+    def fake(path, **kw):
+        seen.append(path.rsplit("/score/", 1)[1])
+        return [{"calendarDate": path[-10:]}]
+
+    monkeypatch.setattr(g, "connectapi", fake)
+    out = g.get_sleep_scores_daily("2026-01-01", "2026-06-30")
+    # Garmin refuses dates more than 85 days apart.
+    assert seen == [
+        "2026-01-01/2026-03-26",
+        "2026-03-27/2026-06-19",
+        "2026-06-20/2026-06-30",
+    ]
+    assert [r["calendarDate"] for r in out] == [
+        "2026-03-26",
+        "2026-06-19",
+        "2026-06-30",
+    ]
+
+
+@pytest.fixture
+def consent_writer(writer, monkeypatch):
+    """``writer`` whose consent text read returns version 73."""
+    g, calls = writer
+    reads: list[tuple[str, dict]] = []
+
+    def fake_read(path, **kw):
+        reads.append((path, kw))
+        return [{"consentTypeId": "DI_CONNECT_UPLOAD", "version": "73"}]
+
+    monkeypatch.setattr(g, "connectapi", fake_read)
+    return g, calls, reads
+
+
+def test_grant_upload_consent_posts_exact_body(consent_writer):
+    g, calls, reads = consent_writer
+    g.grant_upload_consent()
+    method, url, kw = calls[-1]
+    assert (method, url) == ("POST", "/gdprconsent-service/consent/grant")
+    assert kw["json"] == {
+        "consentTypeId": "DI_CONNECT_UPLOAD",
+        "consentLocale": "en-US",
+        "consentVersion": "73",
+    }
+    assert reads[-1][1]["params"]["locale"] == "en-US"
+    reads.clear()
+    g.grant_upload_consent(74, locale="nl-NL")
+    assert calls[-1][2]["json"] == {
+        "consentTypeId": "DI_CONNECT_UPLOAD",
+        "consentLocale": "nl-NL",
+        "consentVersion": "74",
+    }
+    assert reads == []  # an explicit version skips the consent text read
+
+
+def test_decline_upload_consent_posts_exact_body_and_never_deletes(consent_writer):
+    g, calls, _ = consent_writer
+    g.decline_upload_consent()
+    method, url, kw = calls[-1]
+    assert (method, url) == (
+        "POST",
+        "/gdprconsent-service/consent/revoke/DI_CONNECT_UPLOAD/false",
+    )
+    assert kw["json"] == {
+        "consentTypeId": "DI_CONNECT_UPLOAD",
+        "clientIndicator": False,
+        "consentLocale": "en-US",
+        "consentVersion": "73",
+    }
+    g.decline_upload_consent("75", locale="de-DE")
+    assert calls[-1][1].endswith("/DI_CONNECT_UPLOAD/false")
+    assert calls[-1][2]["json"]["consentVersion"] == "75"
+    assert calls[-1][2]["json"]["clientIndicator"] is False
+
+
+@pytest.mark.parametrize("method", ["grant_upload_consent", "decline_upload_consent"])
+def test_upload_consent_uses_the_newest_listed_version(writer, monkeypatch, method):
+    g, calls = writer
+    texts = [{"version": "73"}, {"version": 75}, {"version": "x"}, {"version": "74"}]
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: texts)
+    getattr(g, method)()
+    assert calls[-1][2]["json"]["consentVersion"] == "75"
+
+
+@pytest.mark.parametrize("method", ["grant_upload_consent", "decline_upload_consent"])
+@pytest.mark.parametrize(
+    "texts", [[], [{}], [{"version": ""}], [{"version": None}], {"version": "73"}]
+)
+def test_upload_consent_needs_a_version_from_the_text(
+    writer, monkeypatch, method, texts
+):
+    from garminconnect.exceptions import GarminConnectConnectionError
+
+    g, calls = writer
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: texts)
+    with pytest.raises(GarminConnectConnectionError):
+        getattr(g, method)()
+    assert calls == []
+
+
+@pytest.mark.parametrize("method", ["grant_upload_consent", "decline_upload_consent"])
+def test_upload_consent_rejects_bad_inputs_without_sending(consent_writer, method):
+    g, calls, reads = consent_writer
+    for bad_version in (0, -1, "", "  ", "7a", "1.5", 1.5, True):
+        with pytest.raises(ValueError):
+            getattr(g, method)(bad_version)
+    for bad_locale in ("en", "en_US", "en-US/x", "", None):
+        with pytest.raises(ValueError):
+            getattr(g, method)("73", locale=bad_locale)
+    assert calls == [] and reads == []
 
 
 def test_lifestyle_reads(api):
