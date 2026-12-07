@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **367 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **373 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,7 +52,7 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 445 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 451 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
@@ -66,7 +66,7 @@ Make your selection:
 - **Gear & Equipment**: 13 methods (gear management, tracking, creation)
 - **Hydration & Wellness**: 30 methods (hydration, nutrition, blood pressure, menstrual reads and writes, Jet Lag Adviser trips)
 - **System & Export**: 5 methods (reporting, logout, GraphQL, health snapshot download)
-- **Training Plans & Calendar**: 23 methods (calendar weeks/years/events, upcoming and primary race events, active plans and plan tasks, plans, plan by ID, typed strength workout uploads including timed sets, exercise catalog search, in-place workout editing, push to device, workout scheduling management)
+- **Training Plans & Calendar**: 29 methods (calendar weeks/years/events, upcoming and primary race events, active plans and plan tasks, plans, plan by ID, typed strength workout uploads including timed sets, exercise catalog search, in-place workout editing, push to device, workout scheduling management, schedule summary and export, strength benchmarks: set and delete)
 - **Golf**: 5 methods (scorecard summary, scorecard detail, shot data, club stats, user stats)
 - **Activity Editing**: 3 methods (set activity description, set strength-activity exercise sets)
 - **Activity Details & Courses**: 19 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses)
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (367 API methods)
+python3 ./demo.py      # comprehensive demo (373 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-445 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+451 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -428,13 +428,15 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 
 </details>
 
-<details><summary><b>Workouts</b> (24)</summary>
+<details><summary><b>Workouts</b> (30)</summary>
 
 | Method | Description |
 | --- | --- |
 | `copy_workout(workout_id, name)` | Duplicate a workout under a new name and return the copy. |
+| `delete_strength_benchmark(benchmark_key)` | Delete the saved strength benchmark of an exercise. |
 | `delete_workout(workout_id)` | Delete a workout template from the workout library. |
 | `download_workout(workout_id)` | Download a workout as a FIT file. |
+| `export_workout_schedule(start=None, end=None)` | Return the scheduled workouts with their full steps, for export. |
 | `get_next_scheduled_workout()` | Return the earliest upcoming scheduled workout (today or later). |
 | `get_scheduled_workout_by_id(scheduled_workout_id)` | Return one scheduled workout. |
 | `get_scheduled_workouts(year, month)` | Return the scheduled workouts of a calendar month. |
@@ -442,11 +444,15 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 | `get_strength_benchmarks()` | Return the strength benchmark exercises (used for 1RM based targets). |
 | `get_workout_by_id(workout_id)` | Return one workout from the library. |
 | `get_workout_count(include_atp=False)` | Return workout counts per sport (`totalCount`, `runningCount`, ...). |
+| `get_workout_schedule_summary(start=None, end=None)` | Return how many workouts are scheduled, and the first and last date. |
+| `get_workout_sport_type_counts()` | Return how many workouts the library holds per sport. |
 | `get_workout_sport_types()` | Return the sport types that have workouts in the library. |
+| `get_workout_sports()` | Return the sports a workout can be created for. |
 | `get_workout_types()` | Return the workout dictionaries (step, condition, target, sport, equipment types). |
 | `get_workouts(start=0, limit=100, *, my_workouts_only=None, …)` | Return workouts starting at offset `start` with at most `limit` results. |
 | `reschedule_workout(scheduled_workout_id, cdate)` | Move a scheduled workout to another date. |
 | `schedule_workout(workout_id, date_str)` | Schedule a workout on a specific date in the Garmin calendar. |
+| `set_strength_benchmark(benchmark_key, one_rep_max, max_weight=None, reps=1, unit=None)` | Save a strength benchmark (one-rep max) for an exercise. |
 | `unschedule_workout(scheduled_workout_id)` | Remove a scheduled workout from the calendar without deleting the template. |
 | `update_workout(workout_id, workout_json)` | Replace an existing workout in place, keeping its id. |
 | `upload_cycling_workout(workout)` | Upload a typed cycling workout. |
@@ -1124,7 +1130,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 367 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 373 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 

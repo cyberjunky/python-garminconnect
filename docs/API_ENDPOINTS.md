@@ -365,6 +365,12 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 | `get_workout_sport_types()` | `GET /workout-service/workouts/sport-types` | | yes |
 | `get_workout_types()` | `GET /workout-service/workout/types` | Source of the ids in `garminconnect.workout`. | yes |
 | `get_strength_benchmarks()` | `GET /workout-service/benchmarks` | | yes |
+| `get_workout_sports()` | `GET /workout-service/workout/types/sport` | The sports a workout can be created for (`sportTypeId`, `sportTypeKey`, `displayOrder`), as the web app's sport picker reads them. | yes |
+| `get_workout_sport_type_counts()` | `GET /workout-service/workouts/sport-types/count` | `workoutSportTypes` (`sportType`, `totalCount`) and `totalWorkoutCount`. | yes |
+| `get_workout_schedule_summary(start=None, end=None)` | `GET /workout-service/schedule/summary?startDate&endDate` | From the Garmin Connect app: `scheduleWorkoutCount`, `scheduleStartDate`, `scheduleEndDate`. Without dates, counts from today with no end. | yes |
+| `export_workout_schedule(start=None, end=None)` | `GET /workout-service/schedule/export/JSON?startDate[&endDate]` | The web app's schedule export: each scheduled workout with its full steps. Without `end`, about five weeks from `start`. | yes |
+| `set_strength_benchmark(benchmark_key, one_rep_max, max_weight=None, reps=1, unit=None)` | `POST /workout-service/benchmarks`, or `PUT /workout-service/benchmarks/{id}` for a saved one | The web app's benchmark dialog body: `benchmarkKey`, `benchmarkCategoryKey`, `maxWeight`, `reps`, `oneRepMax`, `weightUnit: {"unitKey": "kilogram"\|"pound"}`, `linkedBenchmarkExercises`. Weights in kg or lb, 0.1-453.5 kg / 0.1-999.9 lb; `unit` defaults to the saved benchmark's unit, else the account's unit system. `max_weight` cannot exceed `one_rep_max`, and `reps` above 1 needs `max_weight`. Saved benchmarks show up in `get_strength_benchmarks()` with an `id`. | yes |
+| `delete_strength_benchmark(benchmark_key)` | `DELETE /workout-service/benchmarks/{id}` | Refuses an exercise with no saved benchmark. | yes |
 | `copy_workout(workout_id, name)` | `POST /workout-service/workout/copy/{workoutId}` (text/plain name) | Returns the new workout with its `workoutId`. | yes |
 | `reschedule_workout(scheduled_workout_id, cdate)` | `PUT /workout-service/schedule/{scheduleId}` | Existing entry + `calendarDate`. | yes |
 | `send_scheduled_workouts_to_devices()` | `PUT /workout-service/schedule/sendtodevices` | | no |

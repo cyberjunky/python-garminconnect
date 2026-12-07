@@ -9,6 +9,7 @@ from ._common import (
     _validate_date_range,
     _validate_non_negative_integer,
     _validate_positive_integer,
+    _validate_positive_number,
     logger,
 )
 from .base import GarminBase
@@ -461,6 +462,193 @@ class WorkoutsMixin(GarminBase):
         logger.debug("Requesting strength benchmarks")
         return self.connectapi(url)
 
+    def get_workout_sports(self) -> list[dict[str, Any]]:
+        """Return the sports a workout can be created for.
+
+        GET /workout-service/workout/types/sport, the list behind the web
+        app's sport picker: ``sportTypeId``, ``sportTypeKey`` and
+        ``displayOrder`` per sport.
+        """
+        url = f"{self.garmin_connect_workout_service_url}/workout/types/sport"
+        logger.debug("Requesting workout sports")
+        return self.connectapi(url)
+
+    def get_workout_sport_type_counts(self) -> dict[str, Any]:
+        """Return how many workouts the library holds per sport.
+
+        GET /workout-service/workouts/sport-types/count:
+        ``workoutSportTypes`` (``sportType``, ``totalCount``) and
+        ``totalWorkoutCount``.
+        """
+        url = f"{self.garmin_connect_workout_service_url}/workouts/sport-types/count"
+        logger.debug("Requesting workout counts per sport type")
+        return self.connectapi(url)
+
+    def get_workout_schedule_summary(
+        self, start: str | None = None, end: str | None = None
+    ) -> dict[str, Any]:
+        """Return how many workouts are scheduled, and the first and last date.
+
+        GET /workout-service/schedule/summary?startDate&endDate, the summary
+        the Garmin Connect app reads. Returns ``scheduleWorkoutCount``,
+        ``scheduleStartDate`` and ``scheduleEndDate``. Without dates Garmin
+        picks the start itself (around today) and has no end.
+
+        Raises:
+            ValueError: Only one of ``start`` and ``end`` is given, or a date
+                is invalid.
+
+        """
+        params = _optional_date_range(start, end)
+        url = f"{self.garmin_connect_workout_service_url}/schedule/summary"
+        logger.debug("Requesting workout schedule summary")
+        return self.connectapi(url, params=params)
+
+    def export_workout_schedule(
+        self, start: str | None = None, end: str | None = None
+    ) -> dict[str, Any]:
+        """Return the scheduled workouts with their full steps, for export.
+
+        GET /workout-service/schedule/export/JSON?startDate[&endDate], the
+        request the web app sends to export the schedule. Returns
+        ``workoutScheduleDTOList`` (each entry with the whole ``workout``),
+        ``startCalendarDate``, ``endCalendarDate`` and ``numberOfWorkouts``.
+        Without ``end`` Garmin returns about five weeks from ``start``;
+        without either, Garmin picks the start itself (around today).
+
+        Raises:
+            ValueError: ``end`` is given without ``start``, or a date is
+                invalid.
+
+        """
+        if start is None and end is not None:
+            raise ValueError("start is required when end is given")
+        params: dict[str, str] = {}
+        if start is not None and end is not None:
+            params = _optional_date_range(start, end)
+        elif start is not None:
+            params = {"startDate": _validate_date_format(start, "start")}
+        url = f"{self.garmin_connect_workout_service_url}/schedule/export/JSON"
+        logger.debug("Exporting the workout schedule")
+        return self.connectapi(url, params=params)
+
+    def set_strength_benchmark(
+        self,
+        benchmark_key: str,
+        one_rep_max: float,
+        max_weight: float | None = None,
+        reps: int = 1,
+        unit: str | None = None,
+    ) -> Any:
+        """Save a strength benchmark (one-rep max) for an exercise.
+
+        The web app's benchmark dialog sends ``POST /workout-service/benchmarks``
+        for a new benchmark and ``PUT /workout-service/benchmarks/{id}`` to
+        change a saved one; this method does the same. Benchmarks are what
+        strength workouts with a "% of 1RM" target are based on. Read them
+        back with :meth:`get_strength_benchmarks`, where saved ones carry an
+        ``id``.
+
+        Args:
+            benchmark_key: An exercise from :meth:`get_strength_benchmarks`,
+                such as ``BARBELL_BENCH_PRESS``.
+            one_rep_max: The one-rep max, in ``unit``.
+            max_weight: The heaviest weight lifted for ``reps``, in ``unit``;
+                defaults to ``one_rep_max``.
+            reps: The repetitions done with ``max_weight``. Without
+                ``max_weight`` it must be 1, since the weight is then the
+                one-rep max itself.
+            unit: ``kilogram`` or ``pound``. By default the unit of the saved
+                benchmark, or for a new one the account's unit system
+                (``pound`` for statute, otherwise ``kilogram``). Weights are
+                rounded to 0.1 and must be 0.1-453.5 kg or 0.1-999.9 lb, the
+                web app's limits; ``max_weight`` cannot exceed ``one_rep_max``.
+
+        Returns:
+            The new benchmark's id for a new benchmark, or None when a saved
+            one was changed (Garmin answers 204).
+
+        Raises:
+            ValueError: An argument is invalid or the exercise is not a
+                benchmark exercise. Nothing is sent.
+
+        """
+        if unit is not None:
+            unit = _benchmark_unit(unit)
+        reps = _validate_positive_integer(reps, "reps")
+        if max_weight is None and reps != 1:
+            raise ValueError("pass max_weight with reps above 1")
+        # Check the numbers before looking the exercise up, so a bad weight
+        # sends nothing; the unit's upper limit is checked once it is known.
+        _validate_positive_number(one_rep_max, "one_rep_max")
+        if max_weight is not None:
+            _validate_positive_number(max_weight, "max_weight")
+        benchmark = self._strength_benchmark(benchmark_key)
+        if unit is None:
+            saved_unit = (benchmark.get("weightUnit") or {}).get("unitKey")
+            if benchmark.get("id") and saved_unit in STRENGTH_BENCHMARK_MAX_WEIGHT:
+                unit = saved_unit
+            elif str(self.unit_system or "").lower().startswith("statute"):
+                unit = "pound"
+            else:
+                unit = "kilogram"
+        one_rep_max = _benchmark_weight(one_rep_max, "one_rep_max", unit)
+        max_weight = (
+            one_rep_max
+            if max_weight is None
+            else _benchmark_weight(max_weight, "max_weight", unit)
+        )
+        if max_weight > one_rep_max:
+            raise ValueError("max_weight cannot be more than one_rep_max")
+        key = benchmark["benchmarkKey"]
+        category = benchmark.get("benchmarkCategoryKey")
+        payload = {
+            "benchmarkKey": key,
+            "benchmarkCategoryKey": category,
+            "maxWeight": max_weight,
+            "reps": reps,
+            "oneRepMax": one_rep_max,
+            "weightUnit": {"unitKey": unit},
+            "linkedBenchmarkExercises": [{"exerciseKey": key, "categoryKey": category}],
+        }
+        url = f"{self.garmin_connect_workout_service_url}/benchmarks"
+        if benchmark.get("id"):
+            benchmark_id = _coerce_positive_id(benchmark["id"], "benchmark id")
+            logger.debug("Updating strength benchmark %s", key)
+            return self._json_or_none(
+                self.client.put("connectapi", f"{url}/{benchmark_id}", json=payload)
+            )
+        logger.debug("Adding strength benchmark %s", key)
+        return self.client.post("connectapi", url, json=payload, api=True)
+
+    def delete_strength_benchmark(self, benchmark_key: str) -> Any:
+        """Delete the saved strength benchmark of an exercise.
+
+        DELETE /workout-service/benchmarks/{id}, as the web app's benchmark
+        page sends it. Garmin answers 204.
+
+        Raises:
+            ValueError: The exercise has no saved benchmark. Nothing is sent.
+
+        """
+        benchmark = self._strength_benchmark(benchmark_key)
+        if not benchmark.get("id"):
+            raise ValueError(f"no benchmark is saved for {benchmark['benchmarkKey']}")
+        benchmark_id = _coerce_positive_id(benchmark["id"], "benchmark id")
+        url = f"{self.garmin_connect_workout_service_url}/benchmarks/{benchmark_id}"
+        logger.debug("Deleting strength benchmark %s", benchmark["benchmarkKey"])
+        return self._json_or_none(self.client.delete("connectapi", url))
+
+    def _strength_benchmark(self, benchmark_key: str) -> dict[str, Any]:
+        """Return the benchmark entry of an exercise, or raise ValueError."""
+        if not isinstance(benchmark_key, str) or not benchmark_key.strip():
+            raise ValueError("benchmark_key must be a non-empty string")
+        key = benchmark_key.strip().upper()
+        for benchmark in self.get_strength_benchmarks() or []:
+            if isinstance(benchmark, dict) and benchmark.get("benchmarkKey") == key:
+                return benchmark
+        raise ValueError(f"{key} is not a strength benchmark exercise")
+
     def copy_workout(self, workout_id: int | str, name: str) -> Any:
         """Duplicate a workout under a new name and return the copy.
 
@@ -500,3 +688,34 @@ class WorkoutsMixin(GarminBase):
         url = f"{self.garmin_workouts_schedule_url}/{scheduled_workout_id}"
         logger.debug("Rescheduling workout %s to %s", scheduled_workout_id, cdate)
         return self._json_or_none(self.client.put("connectapi", url, json=payload))
+
+
+# The web app's limits for benchmark weights, per unit.
+STRENGTH_BENCHMARK_MAX_WEIGHT = {"kilogram": 453.5, "pound": 999.9}
+
+
+def _benchmark_unit(unit: Any) -> str:
+    """Return ``kilogram`` or ``pound``, or raise ValueError."""
+    unit = unit.strip().lower() if isinstance(unit, str) else unit
+    if unit not in STRENGTH_BENCHMARK_MAX_WEIGHT:
+        raise ValueError(f"unit must be one of {sorted(STRENGTH_BENCHMARK_MAX_WEIGHT)}")
+    return unit
+
+
+def _benchmark_weight(value: Any, name: str, unit: str) -> float:
+    """Round a benchmark weight to 0.1 and check it is within the web limits."""
+    value = round(float(_validate_positive_number(value, name)), 1)
+    maximum = STRENGTH_BENCHMARK_MAX_WEIGHT[unit]
+    if not 0.1 <= value <= maximum:
+        raise ValueError(f"{name} must be between 0.1 and {maximum} {unit}s")
+    return value
+
+
+def _optional_date_range(start: str | None, end: str | None) -> dict[str, str]:
+    """Return ``startDate``/``endDate`` params for two dates, or none for neither."""
+    if start is None and end is None:
+        return {}
+    if start is None or end is None:
+        raise ValueError("give both start and end, or neither")
+    start, end = _validate_date_range(start, end)
+    return {"startDate": start, "endDate": end}

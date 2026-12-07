@@ -1081,6 +1081,30 @@ menu_categories = {
                 "desc": "Add a calendar note for today (interactive)",
                 "key": "calendar_note",
             },
+            "n": {
+                "desc": "Sports a workout can be made for",
+                "key": "get_workout_sports",
+            },
+            "o": {
+                "desc": "Workout counts per sport type",
+                "key": "get_workout_sport_type_counts",
+            },
+            "p": {
+                "desc": "Scheduled-workout summary, next 60 days",
+                "key": "get_workout_schedule_summary",
+            },
+            "r": {
+                "desc": "Export scheduled workouts from '{today}'",
+                "key": "export_workout_schedule",
+            },
+            "s": {
+                "desc": "Set a strength benchmark / one-rep max (interactive)",
+                "key": "set_strength_benchmark",
+            },
+            "t": {
+                "desc": "Delete a strength benchmark (interactive)",
+                "key": "delete_strength_benchmark",
+            },
         },
     },
     "c": {
@@ -5799,6 +5823,88 @@ def _pick(items: list, label: str, show) -> Any | None:
     return items[int(choice) - 1]
 
 
+def _describe_benchmark(b: dict) -> str:
+    """One line for a strength benchmark exercise, with its saved values."""
+    if not b.get("id"):
+        return f"{b.get('benchmarkKey')} (not set)"
+    unit = (b.get("weightUnit") or {}).get("unitKey")
+    one_rep_max = round(b.get("oneRepMax") or 0, 1)
+    max_weight = round(b.get("maxWeight") or 0, 1)
+    return (
+        f"{b.get('benchmarkKey')}: 1RM {one_rep_max} {unit} "
+        f"({max_weight} x {b.get('reps')})"
+    )
+
+
+def set_strength_benchmark_entry(api: Garmin) -> None:
+    """Save the one-rep max of a benchmark exercise after a y/N confirmation."""
+    try:
+        benchmark = _pick(
+            api.get_strength_benchmarks(), "benchmark exercise", _describe_benchmark
+        )
+        if not benchmark:
+            return
+        saved_unit = (benchmark.get("weightUnit") or {}).get("unitKey")
+        default_unit = saved_unit or (
+            "pound" if str(api.unit_system or "").startswith("statute") else "kilogram"
+        )
+        unit = (
+            input(f"Unit, kilogram or pound [{default_unit}]: ").strip() or default_unit
+        )
+        one_rep_max = input(f"One-rep max in {unit}s (Enter to cancel): ").strip()
+        if not one_rep_max:
+            print("Cancelled")
+            return
+        max_weight_text = input(
+            f"Heaviest weight lifted in {unit}s (Enter: the one-rep max): "
+        ).strip()
+        reps_text = (
+            input("Reps done with that weight [1]: ").strip() if max_weight_text else ""
+        )
+        one_rep_max_value = float(one_rep_max)
+        max_weight = float(max_weight_text) if max_weight_text else None
+        reps = int(reps_text) if reps_text else 1
+        key = benchmark["benchmarkKey"]
+        lifted = f", {reps} x {max_weight} {unit}s" if max_weight is not None else ""
+        if not _confirm(f"Set {key} one-rep max to {one_rep_max} {unit}s{lifted}?"):
+            return
+        call_and_display(
+            api.set_strength_benchmark,
+            key,
+            one_rep_max_value,
+            max_weight=max_weight,
+            reps=reps,
+            unit=unit,
+            method_name="set_strength_benchmark",
+            api_call_desc=(
+                f"api.set_strength_benchmark('{key}', {one_rep_max_value}, "
+                f"max_weight={max_weight}, reps={reps}, unit='{unit}')"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error setting strength benchmark: {e}")
+
+
+def delete_strength_benchmark_entry(api: Garmin) -> None:
+    """Delete a saved strength benchmark after a y/N confirmation."""
+    try:
+        saved = [b for b in api.get_strength_benchmarks() if b.get("id")]
+        benchmark = _pick(saved, "saved benchmark", _describe_benchmark)
+        if not benchmark:
+            return
+        key = benchmark["benchmarkKey"]
+        if not _confirm(f"Delete the {key} benchmark?"):
+            return
+        call_and_display(
+            api.delete_strength_benchmark,
+            key,
+            method_name="delete_strength_benchmark",
+            api_call_desc=f"api.delete_strength_benchmark('{key}')",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting strength benchmark: {e}")
+
+
 def update_gear_notes_data(api: Garmin) -> None:
     """Edit the notes of a piece of gear (gear-service v2)."""
     try:
@@ -8068,6 +8174,18 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "get_workout_sport_types": _web(api, "get_workout_sport_types"),
             "get_workout_types": _web(api, "get_workout_types"),
             "get_strength_benchmarks": _web(api, "get_strength_benchmarks"),
+            "get_workout_sports": _web(api, "get_workout_sports"),
+            "get_workout_sport_type_counts": _web(api, "get_workout_sport_type_counts"),
+            "get_workout_schedule_summary": _web(
+                api,
+                "get_workout_schedule_summary",
+                lambda: (_today(), (config.today + timedelta(days=60)).isoformat()),
+            ),
+            "export_workout_schedule": _web(
+                api, "export_workout_schedule", lambda: (_today(),)
+            ),
+            "set_strength_benchmark": lambda: set_strength_benchmark_entry(api),
+            "delete_strength_benchmark": lambda: delete_strength_benchmark_entry(api),
             "get_active_training_plans": _web(api, "get_active_training_plans"),
             "search_training_plans": _web(
                 api, "search_training_plans", lambda: (1, 10)
