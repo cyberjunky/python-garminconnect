@@ -11,7 +11,7 @@ page.
 
 ### Added
 
-- **Personal records can be added, accepted, discarded and deleted**: `add_personal_record(type_id, value, record_date)` adds a record by hand, as the web app's "Add manual record" dialog does, for running, cycling, swimming, strength and wheelchair run types. `accept_personal_record_candidate()` and `delete_personal_record_candidate()` accept or discard a record Garmin found, `delete_personal_record()` removes a record, and `set_personal_record_type_visible()` shows or hides a record type. `get_personal_record_candidates_for_activity()` lists the candidates one activity set. Each write first checks that the type, candidate or record exists, and sends nothing otherwise. All were tested live on a test account; changing a record's value is left out because Garmin answered 500. All are in `demo.py`.
+- **Personal records can be added, accepted, discarded and deleted**: `add_personal_record(type_id, value, record_date)` adds a record by hand, as the web app's "Add manual record" dialog does, for running, cycling, swimming, strength and wheelchair run types. `accept_personal_record_candidate()` and `delete_personal_record_candidate()` accept or discard a record Garmin found, `delete_personal_record()` removes a record, and `set_personal_record_type_visible()` shows or hides a record type. `get_personal_record_candidates_for_activity()` lists the candidates one activity set. Each write first checks that the type, candidate or record exists, and sends nothing otherwise. All were tested live on a test account; changing a record's value is left out because Garmin answered 500. All are in `demo.py`. (#509)
 
 ## [0.3.22] - 2026-12-06
 
