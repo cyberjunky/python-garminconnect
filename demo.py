@@ -20,6 +20,7 @@ import datetime
 import html
 import json
 import logging
+import math
 import os
 import re
 import sys
@@ -1174,6 +1175,35 @@ menu_categories = {
                 "desc": "Activity type for FIT sport 1, sub-sport 0",
                 "key": "get_activity_type_for_fit_sport",
             },
+            "u": {
+                "desc": "Name, sport and distance of a course (interactive)",
+                "key": "get_course_metadata",
+            },
+            "v": {
+                "desc": "Track of a course as line segments (interactive)",
+                "key": "get_course_lines",
+            },
+            "w": {
+                "desc": "Climbs along a course (interactive)",
+                "key": "get_course_climbs",
+            },
+            "x": {
+                "desc": "Climbs, hazards and road sections along a course (interactive)",
+                "key": "get_course_onroute_features",
+            },
+            "y": {
+                "desc": "Energy demands of a cycling course (interactive)",
+                "key": "get_course_demands",
+            },
+            "z": {
+                "desc": "Search courses around a point (interactive)",
+                "key": "search_courses",
+            },
+            "A": {
+                "desc": "Pace bands made for a course (interactive)",
+                "key": "get_pace_band_summaries",
+            },
+            "B": {"desc": "PowerGuide summaries", "key": "get_power_guides"},
         },
     },
     "f": {
@@ -5799,6 +5829,65 @@ def _pick(items: list, label: str, show) -> Any | None:
     return items[int(choice) - 1]
 
 
+def _course_entry(api: Garmin, method: str):
+    """Build a menu action that picks one of the user's courses and calls ``method``."""
+
+    def run() -> None:
+        try:
+            course = _pick(
+                api.get_courses() or [],
+                "course",
+                lambda c: (
+                    f"{c.get('courseName')} ({(c.get('activityType') or {}).get('typeKey')}, "
+                    f"{(c.get('distanceInMeters') or 0) / 1000:.1f} km)"
+                ),
+            )
+        except Exception as e:
+            print(f"❌ Could not read your courses: {e}")
+            return
+        if not course:
+            return
+        course_id = course["courseId"]
+        call_and_display(
+            getattr(api, method),
+            course_id,
+            method_name=method,
+            api_call_desc=f"api.{method}({course_id})",
+        )
+
+    return run
+
+
+def search_courses_entry(api: Garmin) -> None:
+    """Search courses in a square area around a point."""
+    try:
+        lat = float(input("Latitude of the center (e.g. 52.37): ").strip())
+        lon = float(input("Longitude of the center (e.g. 4.89): ").strip())
+        half = float(input("Half-width of the area in km [5]: ").strip() or "5")
+    except ValueError:
+        print("❌ Enter numbers")
+        return
+    if half <= 0:
+        print("❌ The half-width must be positive")
+        return
+    dlat = half / 111.32
+    dlon = half / (111.32 * max(math.cos(math.radians(lat)), 0.01))
+    bounds = {
+        "north": min(lat + dlat, 90.0),
+        "south": max(lat - dlat, -90.0),
+        "east": min(lon + dlon, 180.0),
+        "west": max(lon - dlon, -180.0),
+    }
+    shown = ", ".join(f"{k}={v:.4f}" for k, v in bounds.items())
+    call_and_display(
+        api.search_courses,
+        **bounds,
+        size=20,
+        method_name="search_courses",
+        api_call_desc=f"api.search_courses({shown}, size=20)",
+    )
+
+
 def update_gear_notes_data(api: Garmin) -> None:
     """Edit the notes of a piece of gear (gear-service v2)."""
     try:
@@ -8086,6 +8175,16 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "get_courses": _web(api, "get_courses"),
             "get_course_favorites": _web(api, "get_course_favorites"),
             "get_pace_bands": _web(api, "get_pace_bands"),
+            "get_course_metadata": _course_entry(api, "get_course_metadata"),
+            "get_course_lines": _course_entry(api, "get_course_lines"),
+            "get_course_climbs": _course_entry(api, "get_course_climbs"),
+            "get_course_onroute_features": _course_entry(
+                api, "get_course_onroute_features"
+            ),
+            "get_course_demands": _course_entry(api, "get_course_demands"),
+            "search_courses": lambda: search_courses_entry(api),
+            "get_pace_band_summaries": _course_entry(api, "get_pace_band_summaries"),
+            "get_power_guides": _web(api, "get_power_guides"),
             "convert_activity_to_course": _web(
                 api, "convert_activity_to_course", lambda: (_latest_activity_id(api),)
             ),
