@@ -5888,16 +5888,32 @@ def search_courses_entry(api: Garmin) -> None:
         spans = [(west + 360, 180.0), (-180.0, east)]
     else:
         spans = [(west, east)]
+    calls = []
     for west, east in spans:
         bounds = {"north": north, "south": south, "east": east, "west": west}
         shown = ", ".join(f"{k}={v:.4f}" for k, v in bounds.items())
+        calls.append((bounds, f"api.search_courses({shown}, size=20)"))
+    if len(calls) == 1:
+        bounds, desc = calls[0]
         call_and_display(
             api.search_courses,
             **bounds,
             size=20,
             method_name="search_courses",
-            api_call_desc=f"api.search_courses({shown}, size=20)",
+            api_call_desc=desc,
         )
+        return
+    # Show and export both halves together, so neither replaces the other.
+    responses = []
+    for bounds, desc in calls:
+        try:
+            responses.append((desc, api.search_courses(**bounds, size=20)))
+        except Exception as e:
+            responses.append((desc, f"Error: {e}"))
+    call_and_display(
+        group_name="Course search across the 180th meridian",
+        api_responses=responses,
+    )
 
 
 def update_gear_notes_data(api: Garmin) -> None:
