@@ -306,8 +306,9 @@ def _age_on(birth_date: Any, cdate: str) -> int:
     try:
         born = date.fromisoformat(str(birth_date)[:10])
     except ValueError:
-        raise GarminConnectConnectionError(
-            "the profile's birth date could not be read"
+        raise ValueError(
+            "the profile's birth date could not be read: give the goals of the "
+            "hidden nutrients in goals"
         ) from None
     on = date.fromisoformat(cdate)
     return on.year - born.year - ((on.month, on.day) < (born.month, born.day))
@@ -1512,8 +1513,8 @@ class NutritionMixin(GarminBase):
         and ``saturatedFat`` in g, ``iron`` and ``calcium`` in mg,
         ``vitaminA`` and ``vitaminD`` in mcg): ``{"fiber": 32}``. Nutrients
         left out keep their goal. ``shown`` lists the nutrients the app shows,
-        in that order: two or three keys, as the app allows; the others are
-        hidden. Left out, the shown ones stay. ``tracking`` turns other-nutrient
+        in that order: two or three keys, as the app allows (also when
+        tracking is off); the others are hidden. Left out, the shown ones stay. ``tracking`` turns other-nutrient
         tracking on or off.
 
         Sends what the web app's Other Nutrient Goals page sends: the settings
@@ -1553,15 +1554,17 @@ class NutritionMixin(GarminBase):
             block = block if isinstance(block, dict) else {}
             entries = _stored_nutrients(block, cdate)
             ordered = sorted(entries, key=_order)
+            stored = {e["key"] for e in entries}
+            unknown = sorted((set(new_goals) | set(new_shown or [])) - stored)
+            if unknown:
+                raise ValueError(f"the settings for {cdate} have no goal for {unknown}")
             if new_shown is None:
                 # The ones shown now, in the order they are shown in.
                 new_shown = [e["key"] for e in ordered if e.get("enabled") is True]
             is_tracking = (
-                block.get("isTrackingEnabled") is not False
-                if tracking is None
-                else tracking
+                block.get("isTrackingEnabled") if tracking is None else tracking
             )
-            if is_tracking and not (
+            if is_tracking is not False and not (
                 MIN_SHOWN_NUTRIENTS <= len(new_shown) <= MAX_SHOWN_NUTRIENTS
             ):
                 raise ValueError(
@@ -1611,6 +1614,11 @@ class NutritionMixin(GarminBase):
                 "birth date to look one up: give them in goals"
             )
         age = _age_on(data["birthDate"], cdate)
+        if not 0 <= age <= 130:
+            raise ValueError(
+                f"no goal is stored for {keys} and the profile's birth date gives "
+                f"an age of {age}: give them in goals"
+            )
         guidance = self.get_micronutrient_guidance(max(age, 1), gender)
         found = {
             e.get("key"): float(e["goalValue"])
