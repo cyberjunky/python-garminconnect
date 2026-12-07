@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from garminconnect import Garmin
+from garminconnect import Garmin, GarminConnectConnectionError
 
 Api = tuple[Garmin, list[tuple[str, dict]]]
 
@@ -76,6 +76,23 @@ def test_map_elevation_and_activity_lookup(api: Api) -> None:
     )
     assert reads[1][0] == f"{_M}/{_UUID}/activities/elevation"
     assert reads[2][0] == f"{_M}/activity/25291253480/user-uuid"
+
+
+@pytest.mark.parametrize(
+    "method", ["get_multi_day_activity_activities", "get_multi_day_activity_map"]
+)
+def test_paging_cap_raises_instead_of_cutting_off(
+    monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    g = Garmin()
+    g.display_name = "user-uuid"
+    full_page = [{"activityId": i} for i in range(100)]
+    monkeypatch.setattr(g, "connectapi", lambda path, **kw: full_page)
+    monkeypatch.setattr(
+        "garminconnect.api.activities.MAX_PAGINATED_REQUESTS", 3, raising=True
+    )
+    with pytest.raises(GarminConnectConnectionError, match="full pages"):
+        getattr(g, method)(_UUID)
 
 
 def test_notes_params(api: Api) -> None:
