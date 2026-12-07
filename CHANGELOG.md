@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **Activity goals can be created, edited and deleted**: new `create_goal()`, `update_goal()` and `delete_goal()` send what the web app's goals page sends (`POST /goal-service/goal/goal`, `PUT` and `DELETE /goal-service/goal/goal/{id}`). A goal is a total of time, distance, calories or number of activities over 7 days, 30 days, a calendar month or a year, for all activities or one activity type; `get_goals()` lists them. Also new: `get_effective_goal()` and `get_user_goal()` read one daily or user goal, and `delete_weight_goal()` removes the weight goal set with `set_daily_goal("WEIGHT_GRAMS", grams)`. All were tested live on a test account and are in `demo.py`.
+
 ## [0.3.22] - 2026-12-06
 
 ### Added
