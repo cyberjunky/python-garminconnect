@@ -1,11 +1,13 @@
 """Personal records, badges, challenges and goals."""
 
+from datetime import UTC, date, datetime
 from typing import Any
 
 from ..exceptions import GarminConnectConnectionError
 from ._common import (
     MAX_PAGINATED_REQUESTS,
     _coerce_positive_id,
+    _validate_date_format,
     _validate_date_range,
     _validate_non_negative_integer,
     _validate_positive_integer,
@@ -15,6 +17,18 @@ from ._common import (
     logger,
 )
 from .base import GarminBase
+
+
+def _utc_today() -> date:
+    """Return today's date in UTC."""
+    return datetime.now(UTC).date()
+
+
+# Sports whose records the web app lets you add by hand; step and pushes
+# records come from daily totals.
+MANUAL_PERSONAL_RECORD_SPORTS = frozenset(
+    {"RUNNING", "CYCLING", "SWIMMING", "TRAINING", "WHEELCHAIR_PUSH_RUN"}
+)
 
 
 class AchievementsMixin(GarminBase):
@@ -244,6 +258,192 @@ class AchievementsMixin(GarminBase):
         )
         logger.debug("Requesting personal records for activity %s", activity_id)
         return self.connectapi(url)
+
+    def get_personal_record_candidates_for_activity(
+        self, activity_id: int | str
+    ) -> list[dict[str, Any]]:
+        """Return the personal-record candidates one activity set.
+
+        GET /personalrecord-service/personalrecordcandidate/activity/{activityId}.
+        A candidate is a record Garmin found but that waits for you to accept
+        or discard it (see :meth:`accept_personal_record_candidate`).
+        """
+        activity_id = str(_coerce_positive_id(activity_id, "activity_id"))
+        url = (
+            f"{self.garmin_connect_personal_record_service_url}/personalrecordcandidate/"
+            f"activity/{activity_id}"
+        )
+        logger.debug(
+            "Requesting personal record candidates for activity %s", activity_id
+        )
+        return self.connectapi(url)
+
+    def add_personal_record(
+        self, type_id: int | str, value: int | float, record_date: str
+    ) -> dict[str, Any]:
+        """Add a personal record by hand and return it.
+
+        POST /personalrecord-service/personalrecord with
+        ``{"value", "typeId", "prStartTimeGmt"}``, as the web app's "Add
+        manual record" dialog sends it. ``prStartTimeGmt`` is midnight UTC of
+        ``record_date`` in milliseconds. The record has no activity
+        (``activityId`` 0).
+
+        Args:
+            type_id: A personal-record type ``id`` from
+                :meth:`get_personal_record_types`. Only running, cycling,
+                swimming, strength (``TRAINING``) and wheelchair run types can
+                be added by hand, as in the web app; step and pushes records
+                come from your daily totals.
+            value: In Garmin's units: seconds for a time (5 km, 40 km ride,
+                pool swims), meters for a distance or the most ascent, watts
+                for the best power, and grams for a strength weight.
+            record_date: The day of the record, ``YYYY-MM-DD``, not after
+                today in UTC (the web app's limit, since it sends the day as
+                midnight UTC).
+
+        Raises:
+            ValueError: An unknown type id, a type that can't be added by
+                hand, a value that isn't a positive number, or a date that
+                is invalid, before 1970 or in the future. Nothing is sent.
+
+        """
+        type_id = _coerce_positive_id(type_id, "type_id")
+        value = _validate_positive_number(value, "value")
+        record_date = _validate_date_format(record_date, "record_date")
+        day = date.fromisoformat(record_date)
+        # The web app allows 1970-01-01 up to today in UTC, the day it sends.
+        if day < date(1970, 1, 1) or day > _utc_today():
+            raise ValueError(
+                "record_date must be between 1970-01-01 and today (UTC), "
+                f"got: {record_date}"
+            )
+        record_type = self._personal_record_type(type_id)
+        if record_type.get("sport") not in MANUAL_PERSONAL_RECORD_SPORTS:
+            raise ValueError(
+                f"personal record type {type_id} ({record_type.get('sport')}) "
+                "can't be added by hand"
+            )
+        start = datetime(day.year, day.month, day.day, tzinfo=UTC)
+        payload = {
+            "value": value,
+            "typeId": type_id,
+            "prStartTimeGmt": int(start.timestamp() * 1000),
+        }
+        url = f"{self.garmin_connect_personal_record_service_url}/personalrecord"
+        logger.debug("Adding a personal record of type %s", type_id)
+        return self.client.post("connectapi", url, json=payload, api=True)
+
+    def accept_personal_record_candidate(
+        self, candidate_id: int | str
+    ) -> dict[str, Any]:
+        """Accept a personal-record candidate and return the new record.
+
+        PUT /personalrecord-service/personalrecord/ with the candidate as
+        :meth:`get_personal_record_candidates` returns it and ``id`` set to
+        null, which is what the web app's "Accept" sends. Garmin then lists
+        it as an accepted record and no longer as a candidate.
+
+        Raises:
+            ValueError: ``candidate_id`` is not one of the account's
+                candidates. Nothing is sent.
+
+        """
+        candidate_id = _coerce_positive_id(candidate_id, "candidate_id")
+        candidate = self._personal_record_candidate(candidate_id)
+        url = f"{self.garmin_connect_personal_record_service_url}/personalrecord/"
+        logger.debug("Accepting personal record candidate %s", candidate_id)
+        return self.client.put(
+            "connectapi", url, json={**candidate, "id": None}, api=True
+        )
+
+    def delete_personal_record_candidate(self, candidate_id: int | str) -> Any:
+        """Discard a personal-record candidate.
+
+        DELETE /personalrecord-service/personalrecordcandidate/v2/{candidateId},
+        what the web app's "Discard" sends. A discarded candidate is gone; it
+        can't be accepted afterwards.
+
+        Raises:
+            ValueError: ``candidate_id`` is not one of the account's
+                candidates. Nothing is deleted.
+
+        """
+        candidate_id = _coerce_positive_id(candidate_id, "candidate_id")
+        self._personal_record_candidate(candidate_id)
+        url = (
+            f"{self.garmin_connect_personal_record_service_url}/personalrecordcandidate/"
+            f"v2/{candidate_id}"
+        )
+        logger.debug("Discarding personal record candidate %s", candidate_id)
+        return self._json_or_none(self.client.delete("connectapi", url))
+
+    def delete_personal_record(self, record_id: int | str) -> Any:
+        """Delete a personal record.
+
+        DELETE /personalrecord-service/personalrecord/v2/{personalRecordId},
+        what the web app's "Remove" sends. ``record_id`` is a record's ``id``
+        from ``get_personal_record(include_history=True)``, current or
+        earlier. A record accepted from a candidate does not come back as a
+        candidate after it is deleted.
+
+        Raises:
+            ValueError: ``record_id`` is not one of the account's records.
+                Nothing is deleted.
+
+        """
+        record_id = _coerce_positive_id(record_id, "record_id")
+        records: Any = self.get_personal_record(include_history=True) or []
+        if not any(isinstance(r, dict) and r.get("id") == record_id for r in records):
+            raise ValueError(f"personal record {record_id} not found")
+        url = (
+            f"{self.garmin_connect_personal_record_service_url}/personalrecord/"
+            f"v2/{record_id}"
+        )
+        logger.debug("Deleting personal record %s", record_id)
+        return self._json_or_none(self.client.delete("connectapi", url))
+
+    def set_personal_record_type_visible(
+        self, type_id: int | str, visible: bool
+    ) -> dict[str, Any]:
+        """Show or hide a personal-record type and return it.
+
+        PUT /personalrecord-service/personalrecordtype/{typeId} with the type
+        as :meth:`get_personal_record_types` returns it and ``visible``
+        changed, which is what the web app's "Customize" dialog sends. Hiding
+        a type only hides it in the lists; its records are kept.
+
+        Raises:
+            ValueError: An unknown type id, or ``visible`` that isn't a bool.
+                Nothing is sent.
+
+        """
+        type_id = _coerce_positive_id(type_id, "type_id")
+        if not isinstance(visible, bool):
+            raise ValueError("visible must be a bool")
+        record_type = self._personal_record_type(type_id)
+        url = (
+            f"{self.garmin_connect_personal_record_service_url}/personalrecordtype/"
+            f"{type_id}"
+        )
+        logger.debug("Setting personal record type %s visible=%s", type_id, visible)
+        return self.client.put(
+            "connectapi", url, json={**record_type, "visible": visible}, api=True
+        )
+
+    def _personal_record_type(self, type_id: int) -> dict[str, Any]:
+        """Return the personal-record type with this id, or raise ValueError."""
+        for record_type in self.get_personal_record_types() or []:
+            if isinstance(record_type, dict) and record_type.get("id") == type_id:
+                return record_type
+        raise ValueError(f"personal record type {type_id} not found")
+
+    def _personal_record_candidate(self, candidate_id: int) -> dict[str, Any]:
+        """Return the personal-record candidate with this id, or raise ValueError."""
+        for candidate in self.get_personal_record_candidates() or []:
+            if isinstance(candidate, dict) and candidate.get("id") == candidate_id:
+                return candidate
+        raise ValueError(f"personal record candidate {candidate_id} not found")
 
     def get_steps_goal(self, cdate: str | None = None) -> dict[str, Any]:
         """Return the effective step goal for a day (device vs. user goal).

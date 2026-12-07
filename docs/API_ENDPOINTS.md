@@ -73,6 +73,12 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_personal_record_candidates()` | `GET /personalrecord-service/personalrecordcandidate/{displayName}` | Records awaiting confirmation. | yes |
 | `get_personal_record_types()` | `GET /personalrecord-service/personalrecordtype/prtypes/{displayName}` | Type id → key, sport, bounds. | yes |
 | `get_personal_records_for_activity(activity_id)` | `GET /personalrecord-service/personalrecord/prByActivityId/{activityId}` | | yes (empty) |
+| `get_personal_record_candidates_for_activity(activity_id)` | `GET /personalrecord-service/personalrecordcandidate/activity/{activityId}` | Candidates one activity set. | yes |
+| `add_personal_record(type_id, value, record_date)` | `POST /personalrecord-service/personalrecord` with `{value, typeId, prStartTimeGmt}` | The web app's "Add manual record". `prStartTimeGmt` is midnight UTC of the day in ms. Value in seconds, meters, watts or grams. Only running, cycling, swimming, strength and wheelchair run types; step and pushes records are refused before sending. The new record has `activityId` 0. | yes |
+| `accept_personal_record_candidate(candidate_id)` | `PUT /personalrecord-service/personalrecord/` with the candidate and `id: null` | The web app's "Accept". The candidate becomes an accepted record. | yes |
+| `delete_personal_record_candidate(candidate_id)` | `DELETE /personalrecord-service/personalrecordcandidate/v2/{candidateId}` | The web app's "Discard". 204. | yes |
+| `delete_personal_record(record_id)` | `DELETE /personalrecord-service/personalrecord/v2/{personalRecordId}` | The web app's "Remove". 204. A record accepted from a candidate does not return as a candidate. | yes |
+| `set_personal_record_type_visible(type_id, visible)` | `PUT /personalrecord-service/personalrecordtype/{typeId}` with the type and `visible` changed | The web app's "Customize". Returns the type. | yes |
 | `get_progress_summary_between_dates(...)` | `GET /fitnessstats-service/activity?...&groupByParentActivityType=true\|false` | Existing method; the boolean is now sent lowercase like the web app. | yes |
 
 ## Daily statistics (`usersummary-service`)
@@ -445,6 +451,11 @@ where useful.
 | `upload_activity` → multipart field `file` | field `userfile`, path `/upload-service/upload/.fit` |
 | `push_workout_to_device` → list body to `device-service/devicemessage/messages` | single object to `devicemessage-service/devicemessage/messages` |
 | `get_gear_activities` → `start=0` | `start=1`; the server returns the same first page for both |
+
+Changing a personal record's value (`PUT /personalrecord-service/personalrecord/{id}`, sent by the
+web app's inline edit) answered HTTP 500 for a record added by hand, with the record as read and with
+only its main fields, and `PUT /personalrecord-service/personalrecord/` with the id in the body
+answered 403. It is left out; delete the record and add it again instead.
 
 ## Not implemented
 
