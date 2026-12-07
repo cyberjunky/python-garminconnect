@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **Other nutrient goals can be changed**: new `update_nutrient_goals(cdate, goals=None, shown=None, tracking=None)` changes the fiber, added sugar, saturated fat, iron, vitamin A, vitamin D and calcium goals from a day on, which 2–3 of them are shown and in what order, and whether they are tracked. It sends what the web app's Other Nutrient Goals page sends: the settings PUT with the header `version: 2` (without it Garmin answers 200 but keeps the old goals) and a goal on every nutrient. Garmin's settings leave out the goals of hidden nutrients, so those are filled from `get_micronutrient_guidance()` for the profile's age and gender, as the web app does. Tested live (one goal changed and restored; calories, macros and meals unchanged) and in `demo.py`.
+
 ## [0.3.22] - 2026-12-06
 
 ### Added
