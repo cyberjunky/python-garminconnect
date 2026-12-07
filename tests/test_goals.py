@@ -83,7 +83,7 @@ def api(monkeypatch: pytest.MonkeyPatch, state: dict[str, Any]) -> Api:
     return g, calls, reads
 
 
-def test_get_effective_goal_uses_the_dashed_type(api: Api) -> None:
+def test_get_effective_goal_uses_the_dashed_type(api: Api):
     g, _, reads = api
     g.get_effective_goal("floors_climbed", "2026-12-01")
     g.get_effective_goal("WEIGHT_GRAMS")
@@ -91,27 +91,27 @@ def test_get_effective_goal_uses_the_dashed_type(api: Api) -> None:
     assert reads[1][0] == f"{_BASE}/user/effective/WEIGHT_GRAMS/2026-12-07"
 
 
-def test_get_effective_goal_rejects_a_bad_date(api: Api) -> None:
+def test_get_effective_goal_rejects_a_bad_date(api: Api):
     g, _, reads = api
     with pytest.raises(ValueError, match="cdate"):
         g.get_effective_goal("STEPS", "12/01/2026")
     assert reads == []
 
 
-def test_get_user_goal_path(api: Api) -> None:
+def test_get_user_goal_path(api: Api):
     g, _, reads = api
     g.get_user_goal("steps", "seven_days")
     assert reads[0][0] == f"{_BASE}/user/STEPS/SEVEN_DAYS"
 
 
-def test_get_user_goal_rejects_an_unknown_period(api: Api) -> None:
+def test_get_user_goal_rejects_an_unknown_period(api: Api):
     g, _, reads = api
     with pytest.raises(ValueError, match="tracking_period"):
         g.get_user_goal("STEPS", "MONTHLY")
     assert reads == []
 
 
-def test_delete_weight_goal_deletes_the_current_goal(api: Api) -> None:
+def test_delete_weight_goal_deletes_the_current_goal(api: Api):
     g, calls, _ = api
     assert g.delete_weight_goal() is None
     assert calls == [("DELETE", f"{_BASE}/user/3404651201", {})]
@@ -119,7 +119,7 @@ def test_delete_weight_goal_deletes_the_current_goal(api: Api) -> None:
 
 def test_delete_weight_goal_without_a_goal_sends_nothing(
     api: Api, state: dict[str, Any]
-) -> None:
+):
     g, calls, _ = api
     state["weight"] = {}
     with pytest.raises(ValueError, match="no weight goal"):
@@ -127,7 +127,7 @@ def test_delete_weight_goal_without_a_goal_sends_nothing(
     assert calls == []
 
 
-def test_create_goal_body(api: Api) -> None:
+def test_create_goal_body(api: Api):
     g, calls, _ = api
     g.create_goal("  Run 50 km ", "DISTANCE_ACCUMULATION", 50000, "thirty_days")
     method, url, kw = calls[0]
@@ -147,7 +147,7 @@ def test_create_goal_body(api: Api) -> None:
     }
 
 
-def test_create_goal_count_target_is_a_whole_number(api: Api) -> None:
+def test_create_goal_count_target_is_a_whole_number(api: Api):
     g, calls, _ = api
     g.create_goal("Rides", "count_accumulation", 12.0, "annual", "2027-01-01")
     assert calls[0][2]["json"]["numberOfActivities"] == 12
@@ -172,9 +172,7 @@ def test_create_goal_count_target_is_a_whole_number(api: Api) -> None:
         ({"activity_type": None}, "activity_type"),
     ],
 )
-def test_create_goal_rejects_bad_fields(
-    api: Api, kwargs: dict[str, Any], match: str
-) -> None:
+def test_create_goal_rejects_bad_fields(api: Api, kwargs: dict[str, Any], match: str):
     g, calls, _ = api
     args: dict[str, Any] = {
         "name": "Goal",
@@ -188,7 +186,7 @@ def test_create_goal_rejects_bad_fields(
     assert calls == []
 
 
-def test_create_goal_one_month_on_the_first(api: Api) -> None:
+def test_create_goal_one_month_on_the_first(api: Api):
     g, calls, _ = api
     g.create_goal(
         "Cycling December",
@@ -204,7 +202,7 @@ def test_create_goal_one_month_on_the_first(api: Api) -> None:
     assert body["startDate"] == "2026-12-01"
 
 
-def test_update_goal_merges_the_stored_goal(api: Api) -> None:
+def test_update_goal_merges_the_stored_goal(api: Api):
     g, calls, reads = api
     assert g.update_goal("4242", target=60000) is None
     method, url, kw = calls[0]
@@ -229,7 +227,7 @@ def test_update_goal_merges_the_stored_goal(api: Api) -> None:
     assert "past" in statuses
 
 
-def test_update_goal_changes_type_with_its_target(api: Api) -> None:
+def test_update_goal_changes_type_with_its_target(api: Api):
     g, calls, _ = api
     g.update_goal(4242, goal_type="duration_accumulation", target=7200)
     body = calls[0][2]["json"]
@@ -238,14 +236,14 @@ def test_update_goal_changes_type_with_its_target(api: Api) -> None:
     assert body["distanceInMeters"] is None
 
 
-def test_update_goal_type_without_target_sends_nothing(api: Api) -> None:
+def test_update_goal_type_without_target_sends_nothing(api: Api):
     g, calls, _ = api
     with pytest.raises(ValueError, match="target is required"):
         g.update_goal(4242, goal_type="duration_accumulation")
     assert calls == []
 
 
-def test_update_goal_same_type_keeps_the_stored_target(api: Api) -> None:
+def test_update_goal_same_type_keeps_the_stored_target(api: Api):
     g, calls, _ = api
     g.update_goal(4242, goal_type=" Distance_Accumulation ", name="New name")
     body = calls[0][2]["json"]
@@ -254,7 +252,7 @@ def test_update_goal_same_type_keeps_the_stored_target(api: Api) -> None:
     assert body["distanceInMeters"] == 50000.0
 
 
-def test_update_goal_rejects_a_bad_start_date(api: Api) -> None:
+def test_update_goal_rejects_a_bad_start_date(api: Api):
     g, calls, reads = api
     with pytest.raises(ValueError, match="start_date"):
         g.update_goal(4242, start_date="tomorrow")
@@ -262,20 +260,20 @@ def test_update_goal_rejects_a_bad_start_date(api: Api) -> None:
     assert reads == []
 
 
-def test_update_unknown_goal_sends_nothing(api: Api) -> None:
+def test_update_unknown_goal_sends_nothing(api: Api):
     g, calls, _ = api
     with pytest.raises(ValueError, match="goal 7 not found"):
         g.update_goal(7, name="New name")
     assert calls == []
 
 
-def test_delete_goal(api: Api) -> None:
+def test_delete_goal(api: Api):
     g, calls, _ = api
     assert g.delete_goal(4242) is None
     assert calls == [("DELETE", f"{_BASE}/goal/4242", {})]
 
 
-def test_delete_unknown_goal_sends_nothing(api: Api) -> None:
+def test_delete_unknown_goal_sends_nothing(api: Api):
     g, calls, _ = api
     with pytest.raises(ValueError, match="not found"):
         g.delete_goal(7)
@@ -283,7 +281,7 @@ def test_delete_unknown_goal_sends_nothing(api: Api) -> None:
 
 
 @pytest.mark.parametrize("bad_id", [0, -1, "abc", True])
-def test_goal_ids_are_validated(api: Api, bad_id: Any) -> None:
+def test_goal_ids_are_validated(api: Api, bad_id: Any):
     g, calls, reads = api
     with pytest.raises(ValueError, match="goal_id"):
         g.delete_goal(bad_id)
@@ -293,7 +291,7 @@ def test_goal_ids_are_validated(api: Api, bad_id: Any) -> None:
     assert reads == []
 
 
-def test_set_daily_goal_still_uses_the_dashed_type(api: Api) -> None:
+def test_set_daily_goal_still_uses_the_dashed_type(api: Api):
     g, calls, _ = api
     g.set_daily_goal("FLOORS_CLIMBED", 10, "2026-12-07")
     assert calls[0][1] == f"{_BASE}/user/effective/floors-climbed/2026-12-07"
