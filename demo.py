@@ -5867,7 +5867,10 @@ def search_courses_entry(api: Garmin) -> None:
     except ValueError:
         print("❌ Enter numbers")
         return
-    if half <= 0:
+    if not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        print("❌ Latitude must be -90 to 90 and longitude -180 to 180")
+        return
+    if not half > 0:
         print("❌ The half-width must be positive")
         return
     dlat = half / 111.32

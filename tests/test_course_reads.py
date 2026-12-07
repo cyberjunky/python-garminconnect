@@ -122,7 +122,9 @@ def test_onroute_features_bad_flags_send_nothing(
     api: Api, kwargs: dict[str, Any]
 ) -> None:
     g, reads = api
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError, match=next(iter(kwargs)) if len(kwargs) == 1 else "at least one"
+    ):
         g.get_course_onroute_features(5, **kwargs)
     assert reads == []
 
