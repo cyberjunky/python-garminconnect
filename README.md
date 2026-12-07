@@ -452,7 +452,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `get_workouts(start=0, limit=100, *, my_workouts_only=None, …)` | Return workouts starting at offset `start` with at most `limit` results. |
 | `reschedule_workout(scheduled_workout_id, cdate)` | Move a scheduled workout to another date. |
 | `schedule_workout(workout_id, date_str)` | Schedule a workout on a specific date in the Garmin calendar. |
-| `set_strength_benchmark(benchmark_key, one_rep_max, max_weight=None, reps=1, unit='kilogram')` | Save a strength benchmark (one-rep max) for an exercise. |
+| `set_strength_benchmark(benchmark_key, one_rep_max, max_weight=None, reps=1, unit=None)` | Save a strength benchmark (one-rep max) for an exercise. |
 | `unschedule_workout(scheduled_workout_id)` | Remove a scheduled workout from the calendar without deleting the template. |
 | `update_workout(workout_id, workout_json)` | Replace an existing workout in place, keeping its id. |
 | `upload_cycling_workout(workout)` | Upload a typed cycling workout. |
