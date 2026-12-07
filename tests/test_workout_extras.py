@@ -63,7 +63,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Api:
     return g, calls, reads
 
 
-def test_sport_reads(api: Api) -> None:
+def test_sport_reads(api: Api):
     g, _, reads = api
     g.get_workout_sports()
     g.get_workout_sport_type_counts()
@@ -73,7 +73,7 @@ def test_sport_reads(api: Api) -> None:
     ]
 
 
-def test_schedule_summary_params(api: Api) -> None:
+def test_schedule_summary_params(api: Api):
     g, _, reads = api
     g.get_workout_schedule_summary()
     g.get_workout_schedule_summary("2026-12-01", "2026-12-31")
@@ -92,16 +92,14 @@ def test_schedule_summary_params(api: Api) -> None:
         ("12/01/2026", "2026-12-31", "start"),
     ],
 )
-def test_schedule_summary_rejects_bad_dates(
-    api: Api, start: Any, end: Any, match: str
-) -> None:
+def test_schedule_summary_rejects_bad_dates(api: Api, start: Any, end: Any, match: str):
     g, _, reads = api
     with pytest.raises(ValueError, match=match):
         g.get_workout_schedule_summary(start, end)
     assert reads == []
 
 
-def test_export_schedule_params(api: Api) -> None:
+def test_export_schedule_params(api: Api):
     g, _, reads = api
     g.export_workout_schedule()
     g.export_workout_schedule("2026-12-01")
@@ -114,14 +112,14 @@ def test_export_schedule_params(api: Api) -> None:
     assert reads[0][0] == f"{_W}/schedule/export/JSON"
 
 
-def test_export_schedule_needs_start_with_end(api: Api) -> None:
+def test_export_schedule_needs_start_with_end(api: Api):
     g, _, reads = api
     with pytest.raises(ValueError, match="start is required"):
         g.export_workout_schedule(end="2026-12-10")
     assert reads == []
 
 
-def test_set_new_benchmark_posts_the_web_body(api: Api) -> None:
+def test_set_new_benchmark_posts_the_web_body(api: Api):
     g, calls, _ = api
     assert g.set_strength_benchmark("barbell_shrug", 100.04, 90, reps=3) == 2361290
     method, url, kw = calls[0]
@@ -139,7 +137,7 @@ def test_set_new_benchmark_posts_the_web_body(api: Api) -> None:
     }
 
 
-def test_set_saved_benchmark_puts_to_its_id(api: Api) -> None:
+def test_set_saved_benchmark_puts_to_its_id(api: Api):
     g, calls, _ = api
     assert g.set_strength_benchmark("BARBELL_BENCH_PRESS", 165, unit="Pound") is None
     method, url, kw = calls[0]
@@ -151,9 +149,7 @@ def test_set_saved_benchmark_puts_to_its_id(api: Api) -> None:
     assert kw["json"]["weightUnit"] == {"unitKey": "pound"}
 
 
-def test_saved_benchmark_keeps_its_unit(
-    api: Api, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_saved_benchmark_keeps_its_unit(api: Api, monkeypatch: pytest.MonkeyPatch):
     g, calls, _ = api
     pound = {**_SAVED, "weightUnit": {"unitKey": "pound"}}
     monkeypatch.setattr(g, "get_strength_benchmarks", lambda: [pound])
@@ -172,7 +168,7 @@ def test_saved_benchmark_keeps_its_unit(
 )
 def test_new_benchmark_unit_follows_the_account(
     api: Api, unit_system: Any, expected: str
-) -> None:
+):
     g, calls, _ = api
     g.unit_system = unit_system
     g.set_strength_benchmark("BARBELL_SHRUG", 100)
@@ -196,9 +192,7 @@ def test_new_benchmark_unit_follows_the_account(
         ({"one_rep_max": 100, "max_weight": 100.2}, "more than one_rep_max"),
     ],
 )
-def test_set_benchmark_rejects_bad_input(
-    api: Api, kwargs: dict[str, Any], match: str
-) -> None:
+def test_set_benchmark_rejects_bad_input(api: Api, kwargs: dict[str, Any], match: str):
     g, calls, _ = api
     args: dict[str, Any] = {"benchmark_key": "BARBELL_SHRUG", "one_rep_max": 100}
     args.update(kwargs)
@@ -216,9 +210,7 @@ def test_set_benchmark_rejects_bad_input(
         {"reps": 3},
     ],
 )
-def test_bad_benchmark_numbers_send_no_request_at_all(
-    api: Api, kwargs: dict[str, Any]
-) -> None:
+def test_bad_benchmark_numbers_send_no_request_at_all(api: Api, kwargs: dict[str, Any]):
     g, calls, reads = api
     args: dict[str, Any] = {"benchmark_key": "BARBELL_SHRUG", "one_rep_max": 100}
     args.update(kwargs)
@@ -227,13 +219,13 @@ def test_bad_benchmark_numbers_send_no_request_at_all(
     assert calls == [] and reads == []
 
 
-def test_delete_saved_benchmark(api: Api) -> None:
+def test_delete_saved_benchmark(api: Api):
     g, calls, _ = api
     assert g.delete_strength_benchmark("barbell_bench_press") is None
     assert calls == [("DELETE", f"{_W}/benchmarks/2361284", {})]
 
 
-def test_delete_unsaved_benchmark_sends_nothing(api: Api) -> None:
+def test_delete_unsaved_benchmark_sends_nothing(api: Api):
     g, calls, _ = api
     with pytest.raises(ValueError, match="no benchmark is saved"):
         g.delete_strength_benchmark("BARBELL_SHRUG")
