@@ -6908,14 +6908,19 @@ def update_goal_entry(api: Garmin) -> None:
             return
         if not _confirm(f"Update goal {goal['id']}: name={name}, target={target}?"):
             return
+        # The target was entered in the unit of the type shown, so send that
+        # type with it in case the goal changed elsewhere meanwhile.
+        goal_type = goal["type"] if target is not None else None
         call_and_display(
             api.update_goal,
             goal["id"],
             name=name,
+            goal_type=goal_type,
             target=target,
             method_name="update_goal",
             api_call_desc=(
-                f"api.update_goal({goal['id']}, name={name!r}, target={target})"
+                f"api.update_goal({goal['id']}, name={name!r}, "
+                f"goal_type={goal_type!r}, target={target})"
             ),
         )
     except Exception as e:
