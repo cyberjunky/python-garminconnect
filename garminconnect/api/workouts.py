@@ -492,7 +492,7 @@ class WorkoutsMixin(GarminBase):
         GET /workout-service/schedule/summary?startDate&endDate, the summary
         the Garmin Connect app reads. Returns ``scheduleWorkoutCount``,
         ``scheduleStartDate`` and ``scheduleEndDate``. Without dates Garmin
-        counts from today with no end.
+        picks the start itself (around today) and has no end.
 
         Raises:
             ValueError: Only one of ``start`` and ``end`` is given, or a date
@@ -514,7 +514,7 @@ class WorkoutsMixin(GarminBase):
         ``workoutScheduleDTOList`` (each entry with the whole ``workout``),
         ``startCalendarDate``, ``endCalendarDate`` and ``numberOfWorkouts``.
         Without ``end`` Garmin returns about five weeks from ``start``;
-        without either it starts today.
+        without either, Garmin picks the start itself (around today).
 
         Raises:
             ValueError: ``end`` is given without ``start``, or a date is
@@ -538,7 +538,7 @@ class WorkoutsMixin(GarminBase):
         one_rep_max: float,
         max_weight: float | None = None,
         reps: int = 1,
-        unit: str = "kilogram",
+        unit: str | None = None,
     ) -> Any:
         """Save a strength benchmark (one-rep max) for an exercise.
 
@@ -556,8 +556,11 @@ class WorkoutsMixin(GarminBase):
             max_weight: The heaviest weight lifted for ``reps``, in ``unit``;
                 defaults to ``one_rep_max``.
             reps: The repetitions done with ``max_weight``.
-            unit: ``kilogram`` or ``pound``. Weights are rounded to 0.1 and
-                must be 0.1-453.5 kg or 0.1-999.9 lb, the web app's limits.
+            unit: ``kilogram`` or ``pound``. By default the unit of the saved
+                benchmark, or for a new one the account's unit system
+                (``pound`` for statute, otherwise ``kilogram``). Weights are
+                rounded to 0.1 and must be 0.1-453.5 kg or 0.1-999.9 lb, the
+                web app's limits; ``max_weight`` cannot exceed ``one_rep_max``.
 
         Returns:
             The new benchmark's id for a new benchmark, or None when a saved
@@ -568,19 +571,26 @@ class WorkoutsMixin(GarminBase):
                 benchmark exercise. Nothing is sent.
 
         """
-        unit = unit.strip().lower() if isinstance(unit, str) else unit
-        if unit not in STRENGTH_BENCHMARK_MAX_WEIGHT:
-            raise ValueError(
-                f"unit must be one of {sorted(STRENGTH_BENCHMARK_MAX_WEIGHT)}"
-            )
+        if unit is not None:
+            unit = _benchmark_unit(unit)
+        reps = _validate_positive_integer(reps, "reps")
+        benchmark = self._strength_benchmark(benchmark_key)
+        if unit is None:
+            saved_unit = (benchmark.get("weightUnit") or {}).get("unitKey")
+            if benchmark.get("id") and saved_unit in STRENGTH_BENCHMARK_MAX_WEIGHT:
+                unit = saved_unit
+            elif str(self.unit_system or "").lower().startswith("statute"):
+                unit = "pound"
+            else:
+                unit = "kilogram"
         one_rep_max = _benchmark_weight(one_rep_max, "one_rep_max", unit)
         max_weight = (
             one_rep_max
             if max_weight is None
             else _benchmark_weight(max_weight, "max_weight", unit)
         )
-        reps = _validate_positive_integer(reps, "reps")
-        benchmark = self._strength_benchmark(benchmark_key)
+        if max_weight > one_rep_max:
+            raise ValueError("max_weight cannot be more than one_rep_max")
         key = benchmark["benchmarkKey"]
         category = benchmark.get("benchmarkCategoryKey")
         payload = {
@@ -673,6 +683,14 @@ class WorkoutsMixin(GarminBase):
 
 # The web app's limits for benchmark weights, per unit.
 STRENGTH_BENCHMARK_MAX_WEIGHT = {"kilogram": 453.5, "pound": 999.9}
+
+
+def _benchmark_unit(unit: Any) -> str:
+    """Return ``kilogram`` or ``pound``, or raise ValueError."""
+    unit = unit.strip().lower() if isinstance(unit, str) else unit
+    if unit not in STRENGTH_BENCHMARK_MAX_WEIGHT:
+        raise ValueError(f"unit must be one of {sorted(STRENGTH_BENCHMARK_MAX_WEIGHT)}")
+    return unit
 
 
 def _benchmark_weight(value: Any, name: str, unit: str) -> float:

@@ -151,6 +151,34 @@ def test_set_saved_benchmark_puts_to_its_id(api: Api) -> None:
     assert kw["json"]["weightUnit"] == {"unitKey": "pound"}
 
 
+def test_saved_benchmark_keeps_its_unit(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, calls, _ = api
+    pound = {**_SAVED, "weightUnit": {"unitKey": "pound"}}
+    monkeypatch.setattr(g, "get_strength_benchmarks", lambda: [pound])
+    g.set_strength_benchmark("BARBELL_BENCH_PRESS", 230)
+    assert calls[0][2]["json"]["weightUnit"] == {"unitKey": "pound"}
+
+
+@pytest.mark.parametrize(
+    ("unit_system", "expected"),
+    [
+        ("statute_us", "pound"),
+        ("statute_uk", "pound"),
+        ("metric", "kilogram"),
+        (None, "kilogram"),
+    ],
+)
+def test_new_benchmark_unit_follows_the_account(
+    api: Api, unit_system: Any, expected: str
+) -> None:
+    g, calls, _ = api
+    g.unit_system = unit_system
+    g.set_strength_benchmark("BARBELL_SHRUG", 100)
+    assert calls[0][2]["json"]["weightUnit"] == {"unitKey": expected}
+
+
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
@@ -164,6 +192,7 @@ def test_set_saved_benchmark_puts_to_its_id(api: Api) -> None:
         ({"max_weight": -1}, "max_weight"),
         ({"reps": 0}, "reps"),
         ({"unit": "stone"}, "unit"),
+        ({"one_rep_max": 100, "max_weight": 100.2}, "more than one_rep_max"),
     ],
 )
 def test_set_benchmark_rejects_bad_input(

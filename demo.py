@@ -5828,9 +5828,11 @@ def _describe_benchmark(b: dict) -> str:
     if not b.get("id"):
         return f"{b.get('benchmarkKey')} (not set)"
     unit = (b.get("weightUnit") or {}).get("unitKey")
+    one_rep_max = round(b.get("oneRepMax") or 0, 1)
+    max_weight = round(b.get("maxWeight") or 0, 1)
     return (
-        f"{b.get('benchmarkKey')}: 1RM {b.get('oneRepMax')} {unit} "
-        f"({b.get('maxWeight')} x {b.get('reps')})"
+        f"{b.get('benchmarkKey')}: 1RM {one_rep_max} {unit} "
+        f"({max_weight} x {b.get('reps')})"
     )
 
 
@@ -5842,7 +5844,13 @@ def set_strength_benchmark_entry(api: Garmin) -> None:
         )
         if not benchmark:
             return
-        unit = input("Unit, kilogram or pound [kilogram]: ").strip() or "kilogram"
+        saved_unit = (benchmark.get("weightUnit") or {}).get("unitKey")
+        default_unit = saved_unit or (
+            "pound" if str(api.unit_system or "").startswith("statute") else "kilogram"
+        )
+        unit = (
+            input(f"Unit, kilogram or pound [{default_unit}]: ").strip() or default_unit
+        )
         one_rep_max = input(f"One-rep max in {unit}s (Enter to cancel): ").strip()
         if not one_rep_max:
             print("Cancelled")
