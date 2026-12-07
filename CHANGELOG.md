@@ -11,7 +11,7 @@ page.
 
 ### Added
 
-- **Multi-day activities can be read**: a multi-day activity groups the activities of a trip or expedition over several days. New `get_multi_day_activities()` lists them and `get_multi_day_activity()` reads one. `get_multi_day_activity_activities()`, `get_multi_day_activity_map()`, `get_multi_day_activity_elevation()` and `get_multi_day_activity_notes()` read its activities, tracks, elevation profile and daily notes. `get_multi_day_activity_totals()` and `get_multi_day_activity_daily_stats()` read its totals and per-day stats, `get_multi_day_activity_lifetime_stats()` the totals over all of them, and `get_multi_day_activity_for_activity()` the trip an activity belongs to. These are the requests the web app's multi-day activity pages send. All are read-only, were tested live on a test account, and are in `demo.py`.
+- **Multi-day activities can be read**: a multi-day activity groups the activities of a trip or expedition over several days. New `get_multi_day_activities()` lists them and `get_multi_day_activity()` reads one. `get_multi_day_activity_activities()`, `get_multi_day_activity_map()`, `get_multi_day_activity_elevation()` and `get_multi_day_activity_notes()` read its activities, tracks, elevation profile and daily notes. `get_multi_day_activity_totals()` and `get_multi_day_activity_daily_stats()` read its totals and per-day stats, `get_multi_day_activity_lifetime_stats()` the totals over all of them, and `get_multi_day_activity_for_activity()` the trip an activity belongs to. These are the requests the web app's multi-day activity pages send. All are read-only, were tested live on a test account, and are in `demo.py`. (#512)
 
 ## [0.3.22] - 2026-12-06
 
