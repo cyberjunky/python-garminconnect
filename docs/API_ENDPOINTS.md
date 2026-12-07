@@ -406,6 +406,14 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 | `convert_activity_to_course(activity_id)` | `GET /course-service/course/convert/activity/{activityId}` | Returns an unsaved course object for `create_course`. | yes |
 | `get_course_favorites()` / `set_course_favorite(course_id, favorite=True)` | `GET`/`POST /course-service/course/favorites`, `DELETE …/favorites/course/{courseId}` | | yes (empty) / no |
 | `get_pace_bands()` | `GET /course-service/pacebands` | PacePro bands. | yes (empty) |
+| `get_pace_band_summaries(course_id)` | `GET /course-service/pacebands/summaries?courseId=` | PacePro bands made for one course. | yes (empty) |
+| `get_power_guides(course_id=None)` | `GET /v1/powerguidances/summaries[?courseId=]` | PowerGuide summaries, as the web app requests them (no `course-service` prefix). | yes (empty) |
+| `get_course_metadata(course_id)` | `GET /course-service/course/metadata/{courseId}` | `courseId`, `userProfileId`, `name`, `description`, `activityType`, `privacyRule`, `distanceInMeters`. | yes |
+| `get_course_lines(course_id)` | `GET /course-service/course/{courseId}/lines` | Line segments with `distanceInMeters`, `bearing` and `points`. | yes |
+| `get_course_climbs(course_id)` | `GET /course-service/course/climbs/onroute/{courseId}` | | yes (empty) |
+| `get_course_onroute_features(course_id, climbs=True, hazards=True, unpaved_sections=True, high_traffic_sections=True)` | `GET /course-service/course/{courseId}/onroute-features?fetchClimbs=&fetchHazards=&fetchUnpavedSections=&fetchHighTrafficSections=` | Only requested kinds come back, and a kind may be missing (a running course got only `hazards`). Hazards are reported by other riders (`type`, `lat`/`lon`, `distanceIntoCourse`, `confirmCount`). | yes |
+| `get_course_demands(course_id)` | `GET /course-service/course/{courseId}/demands` | `anaerobicCapacity`, `aerobicCapacity`, `aerobicEndurance` (0-100) and `feedbackPhraseKey`. Cycling courses only; Garmin answers 400 for other sports. | yes |
+| `search_courses(north, south, east, west, size=20, start=0, course_types=None, min_distance=None, max_distance=None, min_ascent=None, max_ascent=None, name=None)` | `GET /course-service/course/search?north=&south=&east=&west=&size=[&start=][&courseType=…][&minDistance=&maxDistance=][&minAscent=&maxAscent=][&courseNameFilter=]` | `{"courseSummaryDTOs", "totalSearchHits"}`, including other people's public courses. `courseType` is repeated and upper-case. Distances and ascents are given in meters and sent in centimeters, as the web app does. | yes |
 
 ## PDF reports (`reportexport-service`)
 

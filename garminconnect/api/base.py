@@ -436,6 +436,7 @@ class GarminBase:
         self.garmin_connect_calendar_url = "/calendar-service"
         self.garmin_connect_course_url = "/course-service/course"
         self.garmin_connect_pacebands_url = "/course-service/pacebands"
+        self.garmin_connect_power_guidance_url = "/v1/powerguidances"
         self.garmin_connect_segment_url = "/segment-service"
         self.garmin_connect_report_export_url = "/reportexport-service/export"
 
