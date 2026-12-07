@@ -1122,6 +1122,36 @@ def test_nutrient_goals_without_a_profile_ask_for_the_hidden_goals(napi):
     assert client.calls == []
 
 
+def test_nutrient_goals_refuse_a_nutrient_the_settings_lack(napi):
+    g, rec, client = napi
+    micro = _micro()
+    micro["micronutrients"] = micro["micronutrients"][:3]
+    rec.responses[f"{_N}/settings/"] = {**_SETTINGS, "micronutrientsSettings": micro}
+    for kwargs in ({"goals": {"calcium": 1200}}, {"shown": ["fiber", "calcium"]}):
+        with pytest.raises(ValueError, match="calcium"):
+            g.update_nutrient_goals("2026-12-04", **kwargs)
+    assert client.calls == []
+
+
+def test_nutrient_goals_keep_a_missing_tracking_flag(napi):
+    g, rec, client = napi
+    micro = _micro()
+    del micro["isTrackingEnabled"]
+    rec.responses[f"{_N}/settings/"] = {**_SETTINGS, "micronutrientsSettings": micro}
+    g.update_nutrient_goals("2026-12-04", goals={"fiber": 30})
+    block, _ = _sent_nutrients(client)
+    assert block["isTrackingEnabled"] is None
+
+
+@pytest.mark.parametrize("born", ["1800-01-01", "not a date"])
+def test_nutrient_goals_with_an_odd_birth_date_ask_for_the_goals(napi, born):
+    g, rec, client = napi
+    rec.responses[_PROFILE] = {"userData": {"gender": "MALE", "birthDate": born}}
+    with pytest.raises(ValueError, match="in goals"):
+        g.update_nutrient_goals("2026-12-04", goals={"fiber": 30})
+    assert client.calls == []
+
+
 def test_nutrient_goals_refuse_settings_without_the_block(napi):
     from garminconnect import GarminConnectConnectionError
 
