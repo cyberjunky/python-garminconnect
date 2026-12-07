@@ -5855,17 +5855,30 @@ def set_strength_benchmark_entry(api: Garmin) -> None:
         if not one_rep_max:
             print("Cancelled")
             return
+        max_weight_text = input(
+            f"Heaviest weight lifted in {unit}s (Enter: the one-rep max): "
+        ).strip()
+        reps_text = (
+            input("Reps done with that weight [1]: ").strip() if max_weight_text else ""
+        )
+        one_rep_max_value = float(one_rep_max)
+        max_weight = float(max_weight_text) if max_weight_text else None
+        reps = int(reps_text) if reps_text else 1
         key = benchmark["benchmarkKey"]
-        if not _confirm(f"Set {key} one-rep max to {one_rep_max} {unit}s?"):
+        lifted = f", {reps} x {max_weight} {unit}s" if max_weight is not None else ""
+        if not _confirm(f"Set {key} one-rep max to {one_rep_max} {unit}s{lifted}?"):
             return
         call_and_display(
             api.set_strength_benchmark,
             key,
-            float(one_rep_max),
+            one_rep_max_value,
+            max_weight=max_weight,
+            reps=reps,
             unit=unit,
             method_name="set_strength_benchmark",
             api_call_desc=(
-                f"api.set_strength_benchmark('{key}', {one_rep_max}, unit='{unit}')"
+                f"api.set_strength_benchmark('{key}', {one_rep_max_value}, "
+                f"max_weight={max_weight}, reps={reps}, unit='{unit}')"
             ),
         )
     except Exception as e:

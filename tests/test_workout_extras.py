@@ -191,6 +191,7 @@ def test_new_benchmark_unit_follows_the_account(
         ({"one_rep_max": True}, "one_rep_max"),
         ({"max_weight": -1}, "max_weight"),
         ({"reps": 0}, "reps"),
+        ({"reps": 5}, "max_weight with reps"),
         ({"unit": "stone"}, "unit"),
         ({"one_rep_max": 100, "max_weight": 100.2}, "more than one_rep_max"),
     ],
@@ -204,6 +205,26 @@ def test_set_benchmark_rejects_bad_input(
     with pytest.raises(ValueError, match=match):
         g.set_strength_benchmark(**args)
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"one_rep_max": 0},
+        {"one_rep_max": float("nan")},
+        {"max_weight": -1},
+        {"reps": 3},
+    ],
+)
+def test_bad_benchmark_numbers_send_no_request_at_all(
+    api: Api, kwargs: dict[str, Any]
+) -> None:
+    g, calls, reads = api
+    args: dict[str, Any] = {"benchmark_key": "BARBELL_SHRUG", "one_rep_max": 100}
+    args.update(kwargs)
+    with pytest.raises(ValueError):
+        g.set_strength_benchmark(**args)
+    assert calls == [] and reads == []
 
 
 def test_delete_saved_benchmark(api: Api) -> None:
