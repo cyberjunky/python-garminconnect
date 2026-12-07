@@ -555,7 +555,9 @@ class WorkoutsMixin(GarminBase):
             one_rep_max: The one-rep max, in ``unit``.
             max_weight: The heaviest weight lifted for ``reps``, in ``unit``;
                 defaults to ``one_rep_max``.
-            reps: The repetitions done with ``max_weight``.
+            reps: The repetitions done with ``max_weight``. Without
+                ``max_weight`` it must be 1, since the weight is then the
+                one-rep max itself.
             unit: ``kilogram`` or ``pound``. By default the unit of the saved
                 benchmark, or for a new one the account's unit system
                 (``pound`` for statute, otherwise ``kilogram``). Weights are
@@ -574,6 +576,13 @@ class WorkoutsMixin(GarminBase):
         if unit is not None:
             unit = _benchmark_unit(unit)
         reps = _validate_positive_integer(reps, "reps")
+        if max_weight is None and reps != 1:
+            raise ValueError("pass max_weight with reps above 1")
+        # Check the numbers before looking the exercise up, so a bad weight
+        # sends nothing; the unit's upper limit is checked once it is known.
+        _validate_positive_number(one_rep_max, "one_rep_max")
+        if max_weight is not None:
+            _validate_positive_number(max_weight, "max_weight")
         benchmark = self._strength_benchmark(benchmark_key)
         if unit is None:
             saved_unit = (benchmark.get("weightUnit") or {}).get("unitKey")
