@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **More course details from the web app's course pages**: new `get_course_metadata()` (name, owner, sport, privacy and distance without the track), `get_course_lines()` (the track as line segments), `get_course_climbs()` (known climbs on the route), `get_course_onroute_features()` (climbs, reported hazards, unpaved and busy sections), `get_course_demands()` (how hard a cycling course is on each energy system), `search_courses()` (public courses inside a map area, with sport, distance, ascent and name filters), `get_pace_band_summaries()` (PacePro bands made for a course) and `get_power_guides()` (PowerGuide summaries, for all courses or one). All are read-only, checked live on a test account, and in `demo.py`. (#513)
+
 ## [0.3.22] - 2026-12-06
 
 ### Added

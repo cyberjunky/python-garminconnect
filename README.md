@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **367 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **375 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,7 +52,7 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 445 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 453 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
@@ -69,7 +69,7 @@ Make your selection:
 - **Training Plans & Calendar**: 23 methods (calendar weeks/years/events, upcoming and primary race events, active plans and plan tasks, plans, plan by ID, typed strength workout uploads including timed sets, exercise catalog search, in-place workout editing, push to device, workout scheduling management)
 - **Golf**: 5 methods (scorecard summary, scorecard detail, shot data, club stats, user stats)
 - **Activity Editing**: 3 methods (set activity description, set strength-activity exercise sets)
-- **Activity Details & Courses**: 19 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses)
+- **Activity Details & Courses**: 27 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses with their climbs, hazards, demands, pace bands and PowerGuides, course search)
 - **Dogs**: 12 methods (dog profiles, breeds, stats, create/edit/retire/delete, photo upload, dogs on activities)
 
 ### Interactive Features
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (367 API methods)
+python3 ./demo.py      # comprehensive demo (375 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-445 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+453 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -459,7 +459,7 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 
 </details>
 
-<details><summary><b>Training plans, calendar, courses & reports</b> (35)</summary>
+<details><summary><b>Training plans, calendar, courses & reports</b> (43)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -480,9 +480,16 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 | `get_calendar_week(cdate=None, first_day_of_week=1)` | Return the calendar items of the week containing `cdate`. |
 | `get_calendar_year(year)` | Return the year overview (which days have items). |
 | `get_course(course_id)` | Return a course with its geo points. |
+| `get_course_climbs(course_id)` | Return the known climbs along a course (`[]` if none). |
+| `get_course_demands(course_id)` | Return how hard a cycling course is on each energy system. |
 | `get_course_favorites()` | Return courses marked as favorite. |
+| `get_course_lines(course_id)` | Return a course's track as line segments. |
+| `get_course_metadata(course_id)` | Return a course's name, owner, sport, privacy and distance, without points. |
+| `get_course_onroute_features(course_id, climbs=True, hazards=True, unpaved_sections=True, …)` | Return the climbs, hazards, unpaved and busy sections along a course. |
 | `get_courses()` | Return the user's courses. |
+| `get_pace_band_summaries(course_id)` | Return the PacePro pace bands made for a course (`[]` if none). |
 | `get_pace_bands()` | Return the user's PacePro pace bands. |
+| `get_power_guides(course_id=None)` | Return the user's PowerGuide summaries, or those made for one course. |
 | `get_primary_event()` | Return the primary (focus) race event, or None when there is none. |
 | `get_report_status(report_id)` | Return the progress of a report export (`progress.status`). |
 | `get_training_plan_by_id(plan_id)` | Return details for a specific training plan. |
@@ -493,6 +500,7 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 | `move_calendar_item(item_type, item_id, cdate, item=None)` | Move a calendar item (workout, note, ...) to another date. |
 | `request_report(category, start, end, options=None, locale='en-US')` | Start a PDF report export and return `{"reportId", "estimatedTimeForStatusCheck"}`. |
 | `schedule_training_plan(plan_id, start_date)` | Schedule a training plan from the catalogue starting on `start_date`. |
+| `search_courses(north, south, east, west, size=20, start=0, course_types=None, …)` | Search the public courses (and your own) inside a map area. |
 | `search_training_plans(start=1, limit=20, locale='en', **filters)` | Browse the Garmin training plan catalogue (`trainingPlanList`). |
 | `set_course_favorite(course_id, favorite=True)` | Mark or unmark a course as favorite. |
 | `update_calendar_event(event_id, event)` | Update a calendar event with a full event object. |
@@ -1124,7 +1132,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 367 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 375 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 

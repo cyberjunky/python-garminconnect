@@ -1,5 +1,7 @@
 """Training plans, calendar events, courses and PDF report export."""
 
+import math
+import numbers
 import re
 from datetime import date
 from pathlib import Path
@@ -412,6 +414,190 @@ class TrainingMixin(GarminBase):
         logger.debug("Requesting pace bands")
         return self.connectapi(self.garmin_connect_pacebands_url)
 
+    def get_pace_band_summaries(self, course_id: int | str) -> list[dict[str, Any]]:
+        """Return the PacePro pace bands made for a course (``[]`` if none).
+
+        GET /course-service/pacebands/summaries?courseId=.
+        """
+        course_id = _coerce_positive_id(course_id, "course_id")
+        url = f"{self.garmin_connect_pacebands_url}/summaries"
+        logger.debug("Requesting pace bands for course %s", course_id)
+        return self.connectapi(url, params={"courseId": course_id}) or []
+
+    def get_power_guides(
+        self, course_id: int | str | None = None
+    ) -> list[dict[str, Any]]:
+        """Return the user's PowerGuide summaries, or those made for one course.
+
+        GET /v1/powerguidances/summaries[?courseId=] (``[]`` if none).
+        """
+        params = None
+        if course_id is not None:
+            params = {"courseId": _coerce_positive_id(course_id, "course_id")}
+        url = f"{self.garmin_connect_power_guidance_url}/summaries"
+        logger.debug("Requesting power guides")
+        return self.connectapi(url, params=params) or []
+
+    def get_course_metadata(self, course_id: int | str) -> dict[str, Any]:
+        """Return a course's name, owner, sport, privacy and distance, without points.
+
+        GET /course-service/course/metadata/{courseId}.
+        """
+        course_id = _coerce_positive_id(course_id, "course_id")
+        url = f"{self.garmin_connect_course_url}/metadata/{course_id}"
+        logger.debug("Requesting metadata of course %s", course_id)
+        return self.connectapi(url)
+
+    def get_course_lines(self, course_id: int | str) -> list[dict[str, Any]]:
+        """Return a course's track as line segments.
+
+        GET /course-service/course/{courseId}/lines. Each segment has
+        ``sortOrder``, ``numberOfPoints``, ``distanceInMeters``, ``bearing``
+        and ``points`` (``lat``/``lon``).
+        """
+        course_id = _coerce_positive_id(course_id, "course_id")
+        url = f"{self.garmin_connect_course_url}/{course_id}/lines"
+        logger.debug("Requesting lines of course %s", course_id)
+        return self.connectapi(url) or []
+
+    def get_course_climbs(self, course_id: int | str) -> list[dict[str, Any]]:
+        """Return the known climbs along a course (``[]`` if none).
+
+        GET /course-service/course/climbs/onroute/{courseId}.
+        """
+        course_id = _coerce_positive_id(course_id, "course_id")
+        url = f"{self.garmin_connect_course_url}/climbs/onroute/{course_id}"
+        logger.debug("Requesting climbs of course %s", course_id)
+        return self.connectapi(url) or []
+
+    def get_course_onroute_features(
+        self,
+        course_id: int | str,
+        climbs: bool = True,
+        hazards: bool = True,
+        unpaved_sections: bool = True,
+        high_traffic_sections: bool = True,
+    ) -> dict[str, Any]:
+        """Return the climbs, hazards, unpaved and busy sections along a course.
+
+        GET /course-service/course/{courseId}/onroute-features?fetchClimbs=
+        &fetchHazards=&fetchUnpavedSections=&fetchHighTrafficSections=. Each
+        kind comes back as a list keyed ``climbs``, ``hazards``,
+        ``unpavedSections`` or ``highTrafficSections``; a kind that was not
+        requested, or that Garmin has nothing for, may be missing (a running
+        course gets only ``hazards``). A hazard has ``type``,
+        ``lat``/``lon``, ``distanceIntoCourse`` (meters), ``lastReported``
+        and ``confirmCount``.
+        """
+        course_id = _coerce_positive_id(course_id, "course_id")
+        flags = {
+            "climbs": ("fetchClimbs", climbs),
+            "hazards": ("fetchHazards", hazards),
+            "unpaved_sections": ("fetchUnpavedSections", unpaved_sections),
+            "high_traffic_sections": (
+                "fetchHighTrafficSections",
+                high_traffic_sections,
+            ),
+        }
+        for name, (_, value) in flags.items():
+            if not isinstance(value, bool):
+                raise ValueError(f"{name} must be a bool")
+        if not any(value for _, value in flags.values()):
+            raise ValueError("at least one kind of feature must be requested")
+        url = f"{self.garmin_connect_course_url}/{course_id}/onroute-features"
+        params = {key: "true" if value else "false" for key, value in flags.values()}
+        logger.debug("Requesting on-route features of course %s", course_id)
+        return self.connectapi(url, params=params)
+
+    def get_course_demands(self, course_id: int | str) -> dict[str, Any]:
+        """Return how hard a cycling course is on each energy system.
+
+        GET /course-service/course/{courseId}/demands. Returns
+        ``anaerobicCapacity``, ``aerobicCapacity`` and ``aerobicEndurance``
+        (0-100) and a ``feedbackPhraseKey``. Garmin answers HTTP 400 for a
+        course that is not a cycling course.
+        """
+        course_id = _coerce_positive_id(course_id, "course_id")
+        url = f"{self.garmin_connect_course_url}/{course_id}/demands"
+        logger.debug("Requesting demands of course %s", course_id)
+        return self.connectapi(url)
+
+    def search_courses(
+        self,
+        north: float,
+        south: float,
+        east: float,
+        west: float,
+        size: int = 20,
+        start: int = 0,
+        course_types: list[str] | None = None,
+        min_distance: float | None = None,
+        max_distance: float | None = None,
+        min_ascent: float | None = None,
+        max_ascent: float | None = None,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """Search the public courses (and your own) inside a map area.
+
+        GET /course-service/course/search?north=&south=&east=&west=&size=
+        [&start=][&courseType=...][&minDistance=&maxDistance=]
+        [&minAscent=&maxAscent=][&courseNameFilter=]. Returns
+        ``{"courseSummaryDTOs": [...], "totalSearchHits": n}``; results
+        include courses made by other people.
+
+        The area is given in degrees. ``course_types`` are activity type
+        keys such as ``running`` or ``road_biking``. Distances and ascents
+        are in meters (Garmin takes centimeters; they are converted).
+        """
+        bounds = {
+            "north": _course_coordinate(north, "north", 90),
+            "south": _course_coordinate(south, "south", 90),
+            "east": _course_coordinate(east, "east", 180),
+            "west": _course_coordinate(west, "west", 180),
+        }
+        if bounds["north"] <= bounds["south"]:
+            raise ValueError("north must be greater than south")
+        params: dict[str, Any] = {
+            **bounds,
+            "size": _validate_positive_integer(size, "size"),
+        }
+        start = _validate_non_negative_integer(start, "start")
+        if start:
+            params["start"] = start
+        for key, low, high in (
+            ("Distance", min_distance, max_distance),
+            ("Ascent", min_ascent, max_ascent),
+        ):
+            low_cm = _course_centimeters(low, f"min_{key.lower()}")
+            high_cm = _course_centimeters(high, f"max_{key.lower()}")
+            if low_cm is not None and high_cm is not None and low_cm > high_cm:
+                raise ValueError(
+                    f"min_{key.lower()} must not be greater than max_{key.lower()}"
+                )
+            if low_cm is not None:
+                params[f"min{key}"] = low_cm
+            if high_cm is not None:
+                params[f"max{key}"] = high_cm
+        if name is not None:
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("name must be a non-empty string")
+            params["courseNameFilter"] = name.strip()
+        if course_types is not None:
+            if isinstance(course_types, str) or not isinstance(course_types, list):
+                raise ValueError("course_types must be a list of activity type keys")
+            types = []
+            for i, key in enumerate(course_types):
+                if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_]+", key):
+                    raise ValueError(
+                        f"course_types[{i}] must be an activity type key, got: {key!r}"
+                    )
+                types.append(key.upper())
+            if types:
+                params["courseType"] = types
+        url = f"{self.garmin_connect_course_url}/search"
+        logger.debug("Searching courses")
+        return self.connectapi(url, params=params)
+
     def request_report(
         self,
         category: str,
@@ -501,3 +687,31 @@ class TrainingMixin(GarminBase):
 
         logger.debug("Requesting adaptive training plan details for %s", plan_id)
         return self.connectapi(url)
+
+
+def _course_coordinate(value: Any, name: str, limit: int) -> float:
+    """Validate a latitude or longitude in degrees."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, numbers.Real)
+        or not math.isfinite(value)
+    ):
+        raise ValueError(f"{name} must be a number of degrees")
+    degrees = float(value)
+    if not -limit <= degrees <= limit:
+        raise ValueError(f"{name} must be between -{limit} and {limit}")
+    return degrees
+
+
+def _course_centimeters(value: Any, name: str) -> int | None:
+    """Convert a distance in meters to the centimeters course search takes."""
+    if value is None:
+        return None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, numbers.Real)
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ValueError(f"{name} must be a non-negative number of meters")
+    return round(float(value) * 100)
