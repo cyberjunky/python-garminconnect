@@ -1119,6 +1119,12 @@ class ActivitiesMixin(GarminBase):
             activities.extend(rows)
             if len(rows) < page:
                 break
+        else:
+            # Fail loudly rather than return a cut-off list.
+            raise GarminConnectConnectionError(
+                f"Gave up reading the activities of multi-day activity {uuid} after "
+                f"{MAX_PAGINATED_REQUESTS} full pages"
+            )
         return activities
 
     def get_multi_day_activity_map(
@@ -1145,6 +1151,12 @@ class ActivitiesMixin(GarminBase):
             tracks.extend(rows)
             if len(rows) < page:
                 break
+        else:
+            # Fail loudly rather than return a cut-off list.
+            raise GarminConnectConnectionError(
+                f"Gave up reading the map of multi-day activity {uuid} after "
+                f"{MAX_PAGINATED_REQUESTS} full pages"
+            )
         return tracks
 
     def get_multi_day_activity_elevation(
