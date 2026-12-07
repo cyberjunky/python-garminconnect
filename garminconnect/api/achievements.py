@@ -452,13 +452,17 @@ class AchievementsMixin(GarminBase):
 
         """
         goal_id = _coerce_positive_id(goal_id, "goal_id")
-        if goal_type is not None and target is None:
-            raise ValueError("target is required when goal_type changes")
+        if start_date is not None:
+            start_date = self._date_or_today(start_date, "start_date")
         goal = self._find_goal(goal_id)
         stored_type = goal.get("type")
         stored_target = goal.get(GOAL_TARGET_FIELDS.get(str(stored_type), ""))
-        if start_date is not None:
-            start_date = self._date_or_today(start_date, "start_date")
+        if goal_type is not None and target is None:
+            requested = (
+                goal_type.strip().lower() if isinstance(goal_type, str) else goal_type
+            )
+            if requested != stored_type:
+                raise ValueError("target is required when goal_type changes")
         payload = _goal_payload(
             name=goal.get("name") if name is None else name,
             goal_type=stored_type if goal_type is None else goal_type,

@@ -239,18 +239,27 @@ def test_update_goal_changes_type_with_its_target(api: Api) -> None:
 
 
 def test_update_goal_type_without_target_sends_nothing(api: Api) -> None:
-    g, calls, reads = api
+    g, calls, _ = api
     with pytest.raises(ValueError, match="target is required"):
         g.update_goal(4242, goal_type="duration_accumulation")
     assert calls == []
-    assert reads == []
+
+
+def test_update_goal_same_type_keeps_the_stored_target(api: Api) -> None:
+    g, calls, _ = api
+    g.update_goal(4242, goal_type=" Distance_Accumulation ", name="New name")
+    body = calls[0][2]["json"]
+    assert body["name"] == "New name"
+    assert body["type"] == "distance_accumulation"
+    assert body["distanceInMeters"] == 50000.0
 
 
 def test_update_goal_rejects_a_bad_start_date(api: Api) -> None:
-    g, calls, _ = api
+    g, calls, reads = api
     with pytest.raises(ValueError, match="start_date"):
         g.update_goal(4242, start_date="tomorrow")
     assert calls == []
+    assert reads == []
 
 
 def test_update_unknown_goal_sends_nothing(api: Api) -> None:
