@@ -5749,7 +5749,10 @@ def add_personal_record_entry(api: Garmin) -> None:
         if not raw:
             return
         value = float(raw)
-        day = input(f"Date [{_today()}]: ").strip() or _today()
+        # Garmin takes dates up to today in UTC, which can be a day behind
+        # the profile's today.
+        utc_today = datetime.datetime.now(datetime.UTC).date().isoformat()
+        day = input(f"Date (UTC) [{utc_today}]: ").strip() or utc_today
         type_id = record_type["id"]
         if not _confirm(f"Add {record_type.get('key')} = {value} on {day}?"):
             return
