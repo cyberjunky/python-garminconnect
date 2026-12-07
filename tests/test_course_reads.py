@@ -30,7 +30,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Api:
     return g, reads
 
 
-def test_course_paths(api: Api) -> None:
+def test_course_paths(api: Api):
     g, reads = api
     assert g.get_course_lines("12") == []
     assert g.get_course_climbs(12.0) == []
@@ -44,7 +44,7 @@ def test_course_paths(api: Api) -> None:
     ]
 
 
-def test_pace_band_and_power_guide_summaries(api: Api) -> None:
+def test_pace_band_and_power_guide_summaries(api: Api):
     g, reads = api
     assert g.get_pace_band_summaries(7) == []
     assert g.get_power_guides() == []
@@ -68,21 +68,21 @@ def test_pace_band_and_power_guide_summaries(api: Api) -> None:
     ],
 )
 @pytest.mark.parametrize("bad", [0, -1, 1.5, "x", True, None])
-def test_bad_course_id_sends_nothing(api: Api, method: str, bad: Any) -> None:
+def test_bad_course_id_sends_nothing(api: Api, method: str, bad: Any):
     g, reads = api
     with pytest.raises(ValueError):
         getattr(g, method)(bad)
     assert reads == []
 
 
-def test_bad_power_guide_course_id_sends_nothing(api: Api) -> None:
+def test_bad_power_guide_course_id_sends_nothing(api: Api):
     g, reads = api
     with pytest.raises(ValueError):
         g.get_power_guides(0)
     assert reads == []
 
 
-def test_onroute_features_flags(api: Api) -> None:
+def test_onroute_features_flags(api: Api):
     g, reads = api
     g.get_course_onroute_features(5)
     g.get_course_onroute_features(5, climbs=False, high_traffic_sections=False)
@@ -118,9 +118,7 @@ def test_onroute_features_flags(api: Api) -> None:
         },
     ],
 )
-def test_onroute_features_bad_flags_send_nothing(
-    api: Api, kwargs: dict[str, Any]
-) -> None:
+def test_onroute_features_bad_flags_send_nothing(api: Api, kwargs: dict[str, Any]):
     g, reads = api
     with pytest.raises(
         ValueError, match=next(iter(kwargs)) if len(kwargs) == 1 else "at least one"
@@ -129,13 +127,13 @@ def test_onroute_features_bad_flags_send_nothing(
     assert reads == []
 
 
-def test_search_minimal(api: Api) -> None:
+def test_search_minimal(api: Api):
     g, reads = api
     g.search_courses(**_BOX)
     assert reads == [(f"{_C}/search", {"params": {**_BOX, "size": 20}})]
 
 
-def test_search_with_every_filter(api: Api) -> None:
+def test_search_with_every_filter(api: Api):
     g, reads = api
     g.search_courses(
         **_BOX,
@@ -161,7 +159,7 @@ def test_search_with_every_filter(api: Api) -> None:
     }
 
 
-def test_search_leaves_out_start_zero_and_empty_types(api: Api) -> None:
+def test_search_leaves_out_start_zero_and_empty_types(api: Api):
     g, reads = api
     g.search_courses(**_BOX, start=0, course_types=[])
     assert reads[0][1]["params"] == {**_BOX, "size": 20}
@@ -191,7 +189,7 @@ def test_search_leaves_out_start_zero_and_empty_types(api: Api) -> None:
         {"course_types": [3]},
     ],
 )
-def test_search_bad_input_sends_nothing(api: Api, kwargs: dict[str, Any]) -> None:
+def test_search_bad_input_sends_nothing(api: Api, kwargs: dict[str, Any]):
     g, reads = api
     with pytest.raises(ValueError):
         g.search_courses(**{**_BOX, **kwargs})
