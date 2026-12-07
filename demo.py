@@ -41,6 +41,7 @@ from garminconnect import (
     GarminConnectTooManyRequestsError,
     parse_activity_detail_metrics,
 )
+from garminconnect.api.achievements import MANUAL_PERSONAL_RECORD_SPORTS
 from garminconnect.client import token_file_path
 
 # Debug mode: enable with --debug / -d CLI flag or DEMO_DEBUG=1 env var.
@@ -823,6 +824,30 @@ menu_categories = {
             "o": {
                 "desc": "Pushes goal (device vs user, wheelchair mode)",
                 "key": "get_pushes_goal",
+            },
+            "p": {
+                "desc": "Personal record candidates of the latest activity",
+                "key": "get_personal_record_candidates_for_activity",
+            },
+            "r": {
+                "desc": "Add a personal record by hand (interactive)",
+                "key": "add_personal_record",
+            },
+            "s": {
+                "desc": "Accept a personal record candidate (interactive)",
+                "key": "accept_personal_record_candidate",
+            },
+            "t": {
+                "desc": "Discard a personal record candidate (interactive)",
+                "key": "delete_personal_record_candidate",
+            },
+            "u": {
+                "desc": "Delete a personal record (interactive)",
+                "key": "delete_personal_record",
+            },
+            "v": {
+                "desc": "Show or hide a personal record type (interactive)",
+                "key": "set_personal_record_type_visible",
             },
         },
     },
@@ -5685,6 +5710,151 @@ def set_lifestyle_auto_logging_entry(api: Garmin) -> None:
         print(f"❌ Error setting auto-logging: {e}")
 
 
+def _describe_personal_record(record: dict) -> str:
+    source = record.get("activityName") or "added by hand"
+    return (
+        f"type {record.get('typeId')}, value {record.get('value')}, "
+        f"{record.get('prStartTimeGmtFormatted')} ({source}, ID: {record.get('id')})"
+    )
+
+
+def _pick_personal_record_candidate(api: Garmin) -> dict | None:
+    return _pick(
+        api.get_personal_record_candidates() or [],
+        "personal record candidate",
+        _describe_personal_record,
+    )
+
+
+def add_personal_record_entry(api: Garmin) -> None:
+    """Add a personal record by hand after confirmation."""
+    try:
+        types = [
+            t
+            for t in api.get_personal_record_types() or []
+            if t.get("sport") in MANUAL_PERSONAL_RECORD_SPORTS
+        ]
+        record_type = _pick(
+            types,
+            "personal record type",
+            lambda t: f"{t.get('key')} ({t.get('sport')}, ID: {t.get('id')})",
+        )
+        if not record_type:
+            return
+        print(
+            "Value in Garmin's units: seconds for a time, meters for a distance "
+            "or ascent, watts for power, grams for a strength weight."
+        )
+        raw = input("Value (Enter to cancel): ").strip()
+        if not raw:
+            return
+        value = float(raw)
+        day = input(f"Date [{_today()}]: ").strip() or _today()
+        type_id = record_type["id"]
+        if not _confirm(f"Add {record_type.get('key')} = {value} on {day}?"):
+            return
+        call_and_display(
+            api.add_personal_record,
+            type_id,
+            value,
+            day,
+            method_name="add_personal_record",
+            api_call_desc=f"api.add_personal_record({type_id}, {value}, {day!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error adding personal record: {e}")
+
+
+def accept_personal_record_candidate_entry(api: Garmin) -> None:
+    """Accept one personal record candidate after confirmation."""
+    try:
+        candidate = _pick_personal_record_candidate(api)
+        if not candidate:
+            return
+        candidate_id = candidate["id"]
+        if not _confirm(f"Accept candidate {candidate_id} as a personal record?"):
+            return
+        call_and_display(
+            api.accept_personal_record_candidate,
+            candidate_id,
+            method_name="accept_personal_record_candidate",
+            api_call_desc=f"api.accept_personal_record_candidate({candidate_id})",
+        )
+    except Exception as e:
+        print(f"❌ Error accepting candidate: {e}")
+
+
+def delete_personal_record_candidate_entry(api: Garmin) -> None:
+    """Discard one personal record candidate after confirmation."""
+    try:
+        candidate = _pick_personal_record_candidate(api)
+        if not candidate:
+            return
+        candidate_id = candidate["id"]
+        if not _confirm(
+            f"Discard candidate {candidate_id}? It can't be accepted later"
+        ):
+            return
+        call_and_display(
+            api.delete_personal_record_candidate,
+            candidate_id,
+            method_name="delete_personal_record_candidate",
+            api_call_desc=f"api.delete_personal_record_candidate({candidate_id})",
+        )
+    except Exception as e:
+        print(f"❌ Error discarding candidate: {e}")
+
+
+def delete_personal_record_entry(api: Garmin) -> None:
+    """Delete one personal record after confirmation."""
+    try:
+        record = _pick(
+            api.get_personal_record(include_history=True) or [],
+            "personal record",
+            _describe_personal_record,
+        )
+        if not record:
+            return
+        record_id = record["id"]
+        if not _confirm(f"Delete personal record {record_id}? This can't be undone"):
+            return
+        call_and_display(
+            api.delete_personal_record,
+            record_id,
+            method_name="delete_personal_record",
+            api_call_desc=f"api.delete_personal_record({record_id})",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting personal record: {e}")
+
+
+def set_personal_record_type_visible_entry(api: Garmin) -> None:
+    """Show or hide one personal record type after confirmation."""
+    try:
+        record_type = _pick(
+            api.get_personal_record_types() or [],
+            "personal record type",
+            lambda t: f"{t.get('key')} ({'shown' if t.get('visible') else 'hidden'})",
+        )
+        if not record_type:
+            return
+        visible = not record_type.get("visible")
+        action = "Show" if visible else "Hide"
+        if not _confirm(f"{action} {record_type.get('key')}?"):
+            return
+        call_and_display(
+            api.set_personal_record_type_visible,
+            record_type["id"],
+            visible,
+            method_name="set_personal_record_type_visible",
+            api_call_desc=(
+                f"api.set_personal_record_type_visible({record_type['id']}, {visible})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error changing personal record type: {e}")
+
+
 def set_blood_pressure_data(api: Garmin) -> None:
     """Set blood pressure (and pulse) data."""
     try:
@@ -8054,6 +8224,22 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 api, "get_stamina_curve_change", lambda: (_month_ago(), _today())
             ),
             "get_pushes_goal": _web(api, "get_pushes_goal"),
+            "get_personal_record_candidates_for_activity": _web(
+                api,
+                "get_personal_record_candidates_for_activity",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "add_personal_record": lambda: add_personal_record_entry(api),
+            "accept_personal_record_candidate": lambda: (
+                accept_personal_record_candidate_entry(api)
+            ),
+            "delete_personal_record_candidate": lambda: (
+                delete_personal_record_candidate_entry(api)
+            ),
+            "delete_personal_record": lambda: delete_personal_record_entry(api),
+            "set_personal_record_type_visible": lambda: (
+                set_personal_record_type_visible_entry(api)
+            ),
             "get_ecg_daily": _web(
                 api, "get_ecg_daily", lambda: (_month_ago(), _today())
             ),
