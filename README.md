@@ -139,7 +139,7 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-445 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+446 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -634,7 +634,7 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 
 </details>
 
-<details><summary><b>Nutrition</b> (43)</summary>
+<details><summary><b>Nutrition</b> (44)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -677,6 +677,7 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 | `update_custom_food(custom_food_id, name=None, brand_name=None, serving_unit=None, …)` | Change a custom food's name, brand, serving or nutrient amounts. |
 | `update_custom_meal(custom_meal_id, name=None, foods=None, region_code=None, …)` | Rename a custom meal or replace its foods. |
 | `update_food_log(cdate, log_id, servings=None, serving_id=None, meal_id=None, …)` | Change the amount, serving, meal or time of a logged food. |
+| `update_nutrient_goals(cdate, goals=None, shown=None, tracking=None)` | Change the "other nutrient" goals from `cdate` on. |
 | `update_nutrition_meals(cdate, changes)` | Change meal definitions (name, time window, goals, enabled) from `cdate` on. |
 | `update_nutrition_settings(cdate, changes)` | Change nutrition goals and settings from `cdate` on. |
 | `update_recipe(food_id, name=None, servings=None, ingredients=None, …)` | Change a recipe's name, servings, details or ingredients. |
