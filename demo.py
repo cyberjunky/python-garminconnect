@@ -824,6 +824,27 @@ menu_categories = {
                 "desc": "Pushes goal (device vs user, wheelchair mode)",
                 "key": "get_pushes_goal",
             },
+            "w": {
+                "desc": "One effective daily goal (interactive)",
+                "key": "get_effective_goal",
+            },
+            "x": {"desc": "One user goal (interactive)", "key": "get_user_goal"},
+            "y": {
+                "desc": "Create an activity goal (interactive)",
+                "key": "create_goal",
+            },
+            "z": {
+                "desc": "Edit an activity goal (interactive)",
+                "key": "update_goal",
+            },
+            "A": {
+                "desc": "Delete an activity goal (interactive)",
+                "key": "delete_goal",
+            },
+            "B": {
+                "desc": "Delete the weight goal (interactive)",
+                "key": "delete_weight_goal",
+            },
         },
     },
     "8": {
@@ -6781,6 +6802,166 @@ def set_daily_goal_data(api: Garmin) -> None:
         print(f"❌ Error setting goal: {e}")
 
 
+# Activity goal types, with the unit the demo asks in and the factor to
+# Garmin's unit (seconds, meters, kilocalories, activities).
+_GOAL_TYPES = {
+    "duration_accumulation": ("hours", 3600),
+    "distance_accumulation": ("km", 1000),
+    "energy_accumulation": ("kcal", 1),
+    "count_accumulation": ("activities", 1),
+}
+_GOAL_PERIODS = ["seven_days", "thirty_days", "one_month", "annual"]
+
+
+def _describe_goal(goal: dict) -> str:
+    """One line for an activity goal: name, type, target, period and dates."""
+    return (
+        f"{goal.get('name')} [{goal.get('type')}, {goal.get('activityType')}, "
+        f"{goal.get('period')}] {goal.get('startDate')} to {goal.get('endDate')} "
+        f"(id {goal.get('id')})"
+    )
+
+
+def _goal_target(goal_type: str) -> float | None:
+    """Ask for a target in the demo's unit and return it in Garmin's unit."""
+    unit, factor = _GOAL_TYPES[goal_type]
+    value = input(f"Target in {unit}: ").strip()
+    if not value:
+        return None
+    return float(value) * factor
+
+
+def _pick_goal(api: Garmin) -> dict | None:
+    """Pick one of the active or future activity goals."""
+    goals = api.get_goals("active") + api.get_goals("future")
+    return _pick(goals, "goal", _describe_goal)
+
+
+def get_effective_goal_entry(api: Garmin) -> None:
+    """Show one daily goal in effect on a day."""
+    goal_type = input("Goal type [FLOORS_CLIMBED]: ").strip() or "FLOORS_CLIMBED"
+    cdate = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+    call_and_display(
+        api.get_effective_goal,
+        goal_type,
+        cdate,
+        method_name="get_effective_goal",
+        api_call_desc=f"api.get_effective_goal('{goal_type}', '{cdate}')",
+    )
+
+
+def get_user_goal_entry(api: Garmin) -> None:
+    """Show the current user goal of one type."""
+    goal_type = input("Goal type [STEPS]: ").strip() or "STEPS"
+    period = input("Period, DAILY or SEVEN_DAYS [DAILY]: ").strip() or "DAILY"
+    call_and_display(
+        api.get_user_goal,
+        goal_type,
+        period,
+        method_name="get_user_goal",
+        api_call_desc=f"api.get_user_goal('{goal_type}', '{period}')",
+    )
+
+
+def create_goal_entry(api: Garmin) -> None:
+    """Create an activity goal after a y/N confirmation."""
+    try:
+        name = input("Goal name: ").strip()
+        if not name:
+            print("Cancelled")
+            return
+        goal_type = _pick(list(_GOAL_TYPES), "goal type", str)
+        if not goal_type:
+            return
+        target = _goal_target(goal_type)
+        if target is None:
+            print("Cancelled")
+            return
+        period = _pick(_GOAL_PERIODS, "period", str)
+        if not period:
+            return
+        start = input(f"Start date (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        activity = input("Activity typeKey, e.g. running [all]: ").strip() or "all"
+        args = (name, goal_type, target, period, start, activity)
+        if not _confirm(f"Create goal {args}?"):
+            return
+        call_and_display(
+            api.create_goal,
+            *args,
+            method_name="create_goal",
+            api_call_desc=f"api.create_goal{args}",
+        )
+    except Exception as e:
+        print(f"❌ Error creating goal: {e}")
+
+
+def update_goal_entry(api: Garmin) -> None:
+    """Rename an activity goal or change its target after a y/N confirmation."""
+    try:
+        goal = _pick_goal(api)
+        if not goal:
+            return
+        name = input(f"New name [{goal.get('name')}]: ").strip() or None
+        target = _goal_target(goal["type"])
+        if name is None and target is None:
+            print("Nothing to change")
+            return
+        if not _confirm(f"Update goal {goal['id']}: name={name}, target={target}?"):
+            return
+        # The target was entered in the unit of the type shown, so send that
+        # type with it in case the goal changed elsewhere meanwhile.
+        goal_type = goal["type"] if target is not None else None
+        call_and_display(
+            api.update_goal,
+            goal["id"],
+            name=name,
+            goal_type=goal_type,
+            target=target,
+            method_name="update_goal",
+            api_call_desc=(
+                f"api.update_goal({goal['id']}, name={name!r}, "
+                f"goal_type={goal_type!r}, target={target})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error updating goal: {e}")
+
+
+def delete_goal_entry(api: Garmin) -> None:
+    """Delete an activity goal after a y/N confirmation."""
+    try:
+        goal = _pick_goal(api)
+        if not goal or not _confirm(f"Delete goal '{goal.get('name')}'?"):
+            return
+        call_and_display(
+            api.delete_goal,
+            goal["id"],
+            method_name="delete_goal",
+            api_call_desc=f"api.delete_goal({goal['id']})",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting goal: {e}")
+
+
+def delete_weight_goal_entry(api: Garmin) -> None:
+    """Delete the weight goal after a y/N confirmation."""
+    try:
+        goal = api.get_user_goal("WEIGHT_GRAMS")
+        if not goal:
+            print("❌ No weight goal set")
+            return
+        print(f"Weight goal: {goal.get('goalValue')} g since {goal.get('startDate')}")
+        if not _confirm("Delete the weight goal?"):
+            return
+        call_and_display(
+            api.delete_weight_goal,
+            method_name="delete_weight_goal",
+            api_call_desc="api.delete_weight_goal()",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting weight goal: {e}")
+
+
 def set_sleep_note_entry(api: Garmin) -> None:
     """Set the note on a day's sleep after a y/N confirmation."""
     try:
@@ -7898,6 +8079,12 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "delete_gear": lambda: delete_gear_data(api),
             "set_steps_goal": lambda: set_steps_goal_data(api),
             "set_daily_goal": lambda: set_daily_goal_data(api),
+            "get_effective_goal": lambda: get_effective_goal_entry(api),
+            "get_user_goal": lambda: get_user_goal_entry(api),
+            "create_goal": lambda: create_goal_entry(api),
+            "update_goal": lambda: update_goal_entry(api),
+            "delete_goal": lambda: delete_goal_entry(api),
+            "delete_weight_goal": lambda: delete_weight_goal_entry(api),
             "set_sleep_window": lambda: set_sleep_window_data(api),
             "set_sleep_note": lambda: set_sleep_note_entry(api),
             "delete_sleep_note": lambda: delete_sleep_note_entry(api),

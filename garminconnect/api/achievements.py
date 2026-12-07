@@ -4,7 +4,11 @@ from typing import Any
 
 from ..exceptions import GarminConnectConnectionError
 from ._common import (
+    GOAL_NAME_MAX_LENGTH,
+    GOAL_TARGET_FIELDS,
     MAX_PAGINATED_REQUESTS,
+    VALID_GOAL_PERIODS,
+    VALID_USER_GOAL_PERIODS,
     _coerce_positive_id,
     _validate_date_range,
     _validate_non_negative_integer,
@@ -311,15 +315,194 @@ class AchievementsMixin(GarminBase):
         goal_type = _validate_sport_key(goal_type, "goal_type")
         value = _validate_positive_number(value, "value")
         cdate = self._date_or_today(cdate)
-        slug = (
-            goal_type
-            if goal_type == "WEIGHT_GRAMS"
-            else goal_type.lower().replace("_", "-")
-        )
+        slug = _goal_type_slug(goal_type)
         url = f"{self.garmin_connect_goal_service_url}/user/effective/{slug}/{cdate}"
         payload = {"goalValue": value, "goalType": goal_type}
         logger.debug("Setting %s goal to %s", goal_type, value)
         return self.client.put("connectapi", url, json=payload).json()
+
+    def get_effective_goal(
+        self, goal_type: str, cdate: str | None = None
+    ) -> dict[str, Any]:
+        """Return one daily goal in effect on a day, as ``{"goalType", "goalValue"}``.
+
+        GET /goal-service/goal/user/effective/{goal-type}/{date}, the read
+        behind :meth:`set_daily_goal`. ``goal_type`` is a key such as
+        ``FLOORS_CLIMBED``, ``INTENSITY_MINUTES`` or ``HYDRATION``; the path
+        uses the same lower-case dashed form as :meth:`set_daily_goal`.
+        """
+        goal_type = _validate_sport_key(goal_type, "goal_type")
+        cdate = self._date_or_today(cdate)
+        slug = _goal_type_slug(goal_type)
+        url = f"{self.garmin_connect_goal_service_url}/user/effective/{slug}/{cdate}"
+        logger.debug("Requesting effective %s goal", goal_type)
+        return self.connectapi(url)
+
+    def get_user_goal(
+        self, goal_type: str, tracking_period: str = "DAILY"
+    ) -> dict[str, Any]:
+        """Return the current user goal of one type, or ``{}`` when there is none.
+
+        GET /goal-service/goal/user/{userGoalType}/{trackingPeriodType}, as
+        the web app reads it. ``goal_type`` is a ``userGoalType`` from
+        :meth:`get_user_goals` (``STEPS``, ``FLOORS_CLIMBED``,
+        ``WEIGHT_GRAMS``, ...); ``tracking_period`` is ``DAILY`` or
+        ``SEVEN_DAYS``. The goal carries its ``userGoalPk``, ``goalValue`` and
+        ``startDate``.
+        """
+        goal_type = _validate_sport_key(goal_type, "goal_type")
+        tracking_period = _validate_sport_key(tracking_period, "tracking_period")
+        if tracking_period not in VALID_USER_GOAL_PERIODS:
+            raise ValueError(
+                f"tracking_period must be one of {sorted(VALID_USER_GOAL_PERIODS)}"
+            )
+        url = (
+            f"{self.garmin_connect_goal_service_url}/user/{goal_type}/{tracking_period}"
+        )
+        logger.debug("Requesting %s %s user goal", goal_type, tracking_period)
+        return self.connectapi(url)
+
+    def delete_weight_goal(self) -> Any:
+        """Delete the current weight goal.
+
+        DELETE /goal-service/goal/user/{userGoalPk}, what the web app's weight
+        page sends to remove the goal. The goal is read with
+        ``get_user_goal("WEIGHT_GRAMS")`` first; set one with
+        ``set_daily_goal("WEIGHT_GRAMS", grams)``.
+
+        Raises:
+            ValueError: There is no weight goal. Nothing is deleted.
+
+        """
+        goal = self.get_user_goal("WEIGHT_GRAMS")
+        goal_pk = goal.get("userGoalPk") if isinstance(goal, dict) else None
+        if not goal_pk or goal.get("userGoalType") != "WEIGHT_GRAMS":
+            raise ValueError("there is no weight goal to delete")
+        goal_pk = _coerce_positive_id(goal_pk, "userGoalPk")
+        url = f"{self.garmin_connect_goal_service_url}/user/{goal_pk}"
+        logger.debug("Deleting weight goal %s", goal_pk)
+        return self._json_or_none(self.client.delete("connectapi", url))
+
+    def create_goal(
+        self,
+        name: str,
+        goal_type: str,
+        target: int | float,
+        period: str,
+        start_date: str | None = None,
+        activity_type: str = "all",
+    ) -> dict[str, Any]:
+        """Create an activity goal, such as "run 50 km in 30 days", and return it.
+
+        POST /goal-service/goal/goal with the body the web app's "Create a New
+        Goal" form sends. These are the goals :meth:`get_goals` lists.
+
+        Args:
+            name: Up to 49 characters, as in the web app.
+            goal_type: ``duration_accumulation`` (``target`` in seconds),
+                ``distance_accumulation`` (meters), ``energy_accumulation``
+                (kilocalories) or ``count_accumulation`` (number of
+                activities, a whole number).
+            target: The amount to reach, in the unit of ``goal_type``.
+            period: ``seven_days``, ``thirty_days``, ``one_month`` (a calendar
+                month, so ``start_date`` must be the 1st) or ``annual``.
+            start_date: ``YYYY-MM-DD``; today in the user's timezone when
+                omitted. A goal that starts later is listed as a future goal.
+            activity_type: ``all`` or an activity ``typeKey`` such as
+                ``running`` or ``cycling``.
+
+        Raises:
+            ValueError: A field is invalid. Nothing is sent.
+
+        """
+        payload = _goal_payload(
+            name=name,
+            goal_type=goal_type,
+            target=target,
+            period=period,
+            start_date=self._date_or_today(start_date, "start_date"),
+            activity_type=activity_type,
+        )
+        payload["privacy"] = "public"
+        url = f"{self.garmin_connect_goal_service_url}/goal"
+        logger.debug("Creating a %s goal", payload["type"])
+        return self.client.post("connectapi", url, json=payload, api=True)
+
+    def update_goal(
+        self,
+        goal_id: int | str,
+        name: str | None = None,
+        goal_type: str | None = None,
+        target: int | float | None = None,
+        period: str | None = None,
+        start_date: str | None = None,
+        activity_type: str | None = None,
+    ) -> Any:
+        """Change an activity goal; only the fields given change.
+
+        PUT /goal-service/goal/goal/{id} with the body the web app's edit form
+        sends: the goal as read with :meth:`get_goals` and the given fields
+        replaced. Garmin answers 204. Changing ``goal_type`` also needs
+        ``target``, because each type keeps its target in its own field. The
+        arguments are as in :meth:`create_goal`.
+
+        Raises:
+            ValueError: ``goal_id`` is not one of the account's goals, or a
+                field is invalid. Nothing is sent.
+
+        """
+        goal_id = _coerce_positive_id(goal_id, "goal_id")
+        if start_date is not None:
+            start_date = self._date_or_today(start_date, "start_date")
+        goal = self._find_goal(goal_id)
+        stored_type = goal.get("type")
+        stored_target = goal.get(GOAL_TARGET_FIELDS.get(str(stored_type), ""))
+        if goal_type is not None and target is None:
+            requested = (
+                goal_type.strip().lower() if isinstance(goal_type, str) else goal_type
+            )
+            if requested != stored_type:
+                raise ValueError("target is required when goal_type changes")
+        payload = _goal_payload(
+            name=goal.get("name") if name is None else name,
+            goal_type=stored_type if goal_type is None else goal_type,
+            target=stored_target if target is None else target,
+            period=goal.get("period") if period is None else period,
+            start_date=goal.get("startDate") if start_date is None else start_date,
+            activity_type=(
+                goal.get("activityType") if activity_type is None else activity_type
+            ),
+        )
+        payload["id"] = goal_id
+        payload["privacy"] = goal.get("privacy") or "public"
+        url = f"{self.garmin_connect_goal_service_url}/goal/{goal_id}"
+        logger.debug("Updating goal %s", goal_id)
+        return self._json_or_none(self.client.put("connectapi", url, json=payload))
+
+    def delete_goal(self, goal_id: int | str) -> Any:
+        """Delete an activity goal.
+
+        DELETE /goal-service/goal/goal/{id}, what the web app's delete button
+        sends. Garmin answers 204.
+
+        Raises:
+            ValueError: ``goal_id`` is not one of the account's active, future
+                or past goals. Nothing is deleted.
+
+        """
+        goal_id = _coerce_positive_id(goal_id, "goal_id")
+        self._find_goal(goal_id)
+        url = f"{self.garmin_connect_goal_service_url}/goal/{goal_id}"
+        logger.debug("Deleting goal %s", goal_id)
+        return self._json_or_none(self.client.delete("connectapi", url))
+
+    def _find_goal(self, goal_id: int) -> dict[str, Any]:
+        """Return the activity goal with this id, or raise ValueError."""
+        for status in ("active", "future", "past"):
+            for goal in self.get_goals(status) or []:
+                if isinstance(goal, dict) and goal.get("id") == goal_id:
+                    return goal
+        raise ValueError(f"goal {goal_id} not found")
 
     def get_badge_attributes(self) -> dict[str, Any]:
         """Return badge metadata: types, categories, difficulties.
@@ -424,3 +607,64 @@ class AchievementsMixin(GarminBase):
         url = f"{self.garmin_connect_adhoc_challenge_url}/nonCompleted"
         logger.debug("Requesting active ad-hoc challenges")
         return self.connectapi(url)
+
+
+def _goal_type_slug(goal_type: str) -> str:
+    """Return the path form of a daily goal type (``FLOORS_CLIMBED`` -> ``floors-climbed``).
+
+    ``WEIGHT_GRAMS`` keeps its form; Garmin answers 400 "Invalid UsergoalType"
+    to the upper-case form of the others.
+    """
+    if goal_type == "WEIGHT_GRAMS":
+        return goal_type
+    return goal_type.lower().replace("_", "-")
+
+
+def _goal_payload(
+    *,
+    name: Any,
+    goal_type: Any,
+    target: Any,
+    period: Any,
+    start_date: Any,
+    activity_type: Any,
+) -> dict[str, Any]:
+    """Validate an activity goal's fields and build the body the web app sends."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("name must be a non-empty string")
+    name = name.strip()
+    if len(name) > GOAL_NAME_MAX_LENGTH:
+        raise ValueError(f"name must be at most {GOAL_NAME_MAX_LENGTH} characters")
+    if (
+        not isinstance(goal_type, str)
+        or goal_type.strip().lower() not in GOAL_TARGET_FIELDS
+    ):
+        raise ValueError(f"goal_type must be one of {sorted(GOAL_TARGET_FIELDS)}")
+    goal_type = goal_type.strip().lower()
+    target = _validate_positive_number(target, "target")
+    if goal_type == "count_accumulation":
+        if isinstance(target, float) and not target.is_integer():
+            raise ValueError("target must be a whole number of activities")
+        target = int(target)
+    if not isinstance(period, str) or period.strip().lower() not in VALID_GOAL_PERIODS:
+        raise ValueError(f"period must be one of {sorted(VALID_GOAL_PERIODS)}")
+    period = period.strip().lower()
+    if not isinstance(start_date, str) or not start_date:
+        raise ValueError("start_date must be a 'YYYY-MM-DD' string")
+    if period == "one_month" and not start_date.endswith("-01"):
+        raise ValueError("a one_month goal must start on the 1st of a month")
+    if not isinstance(activity_type, str):
+        raise ValueError("activity_type must be 'all' or an activity typeKey")
+    activity_type = activity_type.strip().lower()
+    if not activity_type.isascii() or not activity_type.replace("_", "").isalpha():
+        raise ValueError("activity_type must be 'all' or an activity typeKey")
+    payload: dict[str, Any] = {
+        "name": name,
+        "activityType": activity_type,
+        "period": period,
+        "type": goal_type,
+        "startDate": start_date,
+    }
+    for kind, field in GOAL_TARGET_FIELDS.items():
+        payload[field] = target if kind == goal_type else None
+    return payload
