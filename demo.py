@@ -5875,20 +5875,29 @@ def search_courses_entry(api: Garmin) -> None:
         return
     dlat = half / 111.32
     dlon = half / (111.32 * max(math.cos(math.radians(lat)), 0.01))
-    bounds = {
-        "north": min(lat + dlat, 90.0),
-        "south": max(lat - dlat, -90.0),
-        "east": min(lon + dlon, 180.0),
-        "west": max(lon - dlon, -180.0),
-    }
-    shown = ", ".join(f"{k}={v:.4f}" for k, v in bounds.items())
-    call_and_display(
-        api.search_courses,
-        **bounds,
-        size=20,
-        method_name="search_courses",
-        api_call_desc=f"api.search_courses({shown}, size=20)",
-    )
+    north, south = min(lat + dlat, 90.0), max(lat - dlat, -90.0)
+    west, east = lon - dlon, lon + dlon
+    # An area across the 180th meridian is searched as two boxes, one on
+    # each side, so no part of it is cut off; one that reaches a pole
+    # covers every longitude.
+    if dlon >= 180 or north >= 90 or south <= -90:
+        spans = [(-180.0, 180.0)]
+    elif east > 180:
+        spans = [(west, 180.0), (-180.0, east - 360)]
+    elif west < -180:
+        spans = [(west + 360, 180.0), (-180.0, east)]
+    else:
+        spans = [(west, east)]
+    for west, east in spans:
+        bounds = {"north": north, "south": south, "east": east, "west": west}
+        shown = ", ".join(f"{k}={v:.4f}" for k, v in bounds.items())
+        call_and_display(
+            api.search_courses,
+            **bounds,
+            size=20,
+            method_name="search_courses",
+            api_call_desc=f"api.search_courses({shown}, size=20)",
+        )
 
 
 def update_gear_notes_data(api: Garmin) -> None:
