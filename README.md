@@ -418,7 +418,7 @@ python3 ./demo.py      # comprehensive demo (377 API methods)
 | `get_multi_day_activity_elevation(multi_day_activity_id)` | Return the combined elevation profile of a multi-day activity. |
 | `get_multi_day_activity_for_activity(activity_id)` | Return the multi-day activity an activity belongs to, as a list. |
 | `get_multi_day_activity_lifetime_stats(metrics=None)` | Return totals over all of the account's multi-day activities. |
-| `get_multi_day_activity_map(multi_day_activity_id, start=0, limit=100)` | Return the tracks of a multi-day activity's activities. |
+| `get_multi_day_activity_map(multi_day_activity_id)` | Return the tracks of a multi-day activity's activities. |
 | `get_multi_day_activity_notes(multi_day_activity_id, start=None, end=None)` | Return the per-day notes of a multi-day activity, `[{date, note}]`. |
 | `get_multi_day_activity_totals(multi_day_activity_id, metrics=None)` | Return a multi-day activity's totals for some metrics. |
 | `get_progress_summary_between_dates(startdate, enddate, metric='distance', groupbyactivities=True)` | Return progress totals (distance, duration, ...) between two dates. |

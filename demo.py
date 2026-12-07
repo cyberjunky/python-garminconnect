@@ -5840,7 +5840,7 @@ def _multi_day_entry(api: Garmin, method: str) -> None:
     """Pick one of the account's multi-day activities and call a read on it."""
     try:
         trip = _pick(
-            api.get_multi_day_activities(limit=50),
+            api.get_multi_day_activities(limit=100),
             "multi-day activity",
             lambda t: f"{t.get('name')} ({t.get('startDate')} to {t.get('endDate')})",
         )

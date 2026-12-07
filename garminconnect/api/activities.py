@@ -1089,7 +1089,7 @@ class ActivitiesMixin(GarminBase):
         GET /multidayactivity-service/multi-day-activity/{uuid}. The id is the
         ``multiDayActivityUUID.uuid`` from :meth:`get_multi_day_activities`.
         """
-        uuid = _validate_uuid(multi_day_activity_id, "multi_day_activity_id")
+        uuid = _multi_day_uuid(multi_day_activity_id)
         url = f"{self.garmin_connect_multi_day_activity_url}/{uuid}"
         logger.debug("Requesting multi-day activity %s", uuid)
         return self.connectapi(url)
@@ -1105,7 +1105,7 @@ class ActivitiesMixin(GarminBase):
         All pages are read. Right after a multi-day activity is created or
         changed, Garmin takes a few seconds to list all of its activities.
         """
-        uuid = _validate_uuid(multi_day_activity_id, "multi_day_activity_id")
+        uuid = _multi_day_uuid(multi_day_activity_id)
         url = (
             f"{self.garmin_connect_activitylist_url}/multi-day-activity/{uuid}/"
             f"{self._require_display_name()}"
@@ -1122,23 +1122,30 @@ class ActivitiesMixin(GarminBase):
         return activities
 
     def get_multi_day_activity_map(
-        self, multi_day_activity_id: str, start: int = 0, limit: int = 100
+        self, multi_day_activity_id: str
     ) -> list[dict[str, Any]]:
         """Return the tracks of a multi-day activity's activities.
 
         GET /multidayactivity-service/multi-day-activity/{uuid}/activities/
         mapdetails?start&limit, what the web app draws the map from: per
         activity, ``activityId``, ``numberOfPoints`` and ``encodedSamples``
-        (an encoded polyline). Activities without a track are left out.
+        (an encoded polyline). Activities without a track are left out. All
+        pages are read.
         """
-        uuid = _validate_uuid(multi_day_activity_id, "multi_day_activity_id")
-        start = _validate_non_negative_integer(start, "start")
-        limit = _validate_positive_integer(limit, "limit")
+        uuid = _multi_day_uuid(multi_day_activity_id)
         url = (
             f"{self.garmin_connect_multi_day_activity_url}/{uuid}/activities/mapdetails"
         )
         logger.debug("Requesting map of multi-day activity %s", uuid)
-        return self.connectapi(url, params={"start": start, "limit": limit}) or []
+        tracks: list[dict[str, Any]] = []
+        page = 100
+        for _ in range(MAX_PAGINATED_REQUESTS):
+            params = {"start": len(tracks), "limit": page}
+            rows = self.connectapi(url, params=params) or []
+            tracks.extend(rows)
+            if len(rows) < page:
+                break
+        return tracks
 
     def get_multi_day_activity_elevation(
         self, multi_day_activity_id: str
@@ -1149,7 +1156,7 @@ class ActivitiesMixin(GarminBase):
         elevation, the profile under the web app's map. ``activities`` gives
         each activity's ``startDurationOffsetSecond`` within the profile.
         """
-        uuid = _validate_uuid(multi_day_activity_id, "multi_day_activity_id")
+        uuid = _multi_day_uuid(multi_day_activity_id)
         url = (
             f"{self.garmin_connect_multi_day_activity_url}/{uuid}/activities/elevation"
         )
@@ -1172,7 +1179,7 @@ class ActivitiesMixin(GarminBase):
                 is invalid.
 
         """
-        uuid = _validate_uuid(multi_day_activity_id, "multi_day_activity_id")
+        uuid = _multi_day_uuid(multi_day_activity_id)
         params: dict[str, str] = {}
         if start is not None or end is not None:
             if start is None or end is None:
@@ -1221,7 +1228,7 @@ class ActivitiesMixin(GarminBase):
                 gain.
 
         """
-        uuid = _validate_uuid(multi_day_activity_id, "multi_day_activity_id")
+        uuid = _multi_day_uuid(multi_day_activity_id)
         params: dict[str, Any] = {
             "groupByParentActivityType": "false",
             "metric": _multi_day_metrics(metrics),
@@ -1245,7 +1252,7 @@ class ActivitiesMixin(GarminBase):
         ``cycling``). Units and metrics are as in
         :meth:`get_multi_day_activity_totals`.
         """
-        uuid = _validate_uuid(multi_day_activity_id, "multi_day_activity_id")
+        uuid = _multi_day_uuid(multi_day_activity_id)
         params: dict[str, Any] = {
             "groupByParentActivityType": "true",
             "aggregation": "daily",
@@ -1310,9 +1317,19 @@ def _multi_day_metrics(metrics: list[str] | None) -> list[str]:
         return ["distance", "duration", "elevationGain"]
     if isinstance(metrics, str) or not metrics:
         raise ValueError("metrics must be a non-empty list of metric names")
-    unknown = [m for m in metrics if m not in MULTI_DAY_ACTIVITY_METRICS]
+    unknown = [
+        m
+        for m in metrics
+        if not isinstance(m, str) or m not in MULTI_DAY_ACTIVITY_METRICS
+    ]
     if unknown:
         raise ValueError(
             f"unknown metrics {unknown}; use {sorted(MULTI_DAY_ACTIVITY_METRICS)}"
         )
     return list(dict.fromkeys(metrics))
+
+
+def _multi_day_uuid(value: Any) -> str:
+    """Validate a multi-day activity id and return it in hyphenated form."""
+    uuid = _validate_uuid(value, "multi_day_activity_id").lower().replace("-", "")
+    return f"{uuid[:8]}-{uuid[8:12]}-{uuid[12:16]}-{uuid[16:20]}-{uuid[20:]}"
