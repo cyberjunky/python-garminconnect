@@ -40,7 +40,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Api:
     return g, reads
 
 
-def test_list_and_details(api: Api) -> None:
+def test_list_and_details(api: Api):
     g, reads = api
     assert g.get_multi_day_activities() == []
     g.get_multi_day_activities(start=5, limit=5)
@@ -50,7 +50,7 @@ def test_list_and_details(api: Api) -> None:
     assert reads[2][0] == f"{_M}/{_UUID}"
 
 
-def test_activities_read_every_page(api: Api) -> None:
+def test_activities_read_every_page(api: Api):
     g, reads = api
     path = f"/activitylist-service/activities/multi-day-activity/{_UUID}/user-uuid"
     g._test_pages[path] = [  # type: ignore[attr-defined]
@@ -65,7 +65,7 @@ def test_activities_read_every_page(api: Api) -> None:
     ]
 
 
-def test_map_elevation_and_activity_lookup(api: Api) -> None:
+def test_map_elevation_and_activity_lookup(api: Api):
     g, reads = api
     assert g.get_multi_day_activity_map(_UUID) == []
     g.get_multi_day_activity_elevation(_UUID)
@@ -83,7 +83,7 @@ def test_map_elevation_and_activity_lookup(api: Api) -> None:
 )
 def test_paging_cap_raises_instead_of_cutting_off(
     monkeypatch: pytest.MonkeyPatch, method: str
-) -> None:
+):
     g = Garmin()
     g.display_name = "user-uuid"
     full_page = [{"activityId": i} for i in range(100)]
@@ -95,7 +95,7 @@ def test_paging_cap_raises_instead_of_cutting_off(
         getattr(g, method)(_UUID)
 
 
-def test_notes_params(api: Api) -> None:
+def test_notes_params(api: Api):
     g, reads = api
     g.get_multi_day_activity_notes(_UUID)
     g.get_multi_day_activity_notes(_UUID, "2026-11-29", "2026-12-03")
@@ -112,14 +112,14 @@ def test_notes_params(api: Api) -> None:
         ("2026-12-03", "2026-11-29", "after"),
     ],
 )
-def test_notes_reject_bad_dates(api: Api, start: Any, end: Any, match: str) -> None:
+def test_notes_reject_bad_dates(api: Api, start: Any, end: Any, match: str):
     g, reads = api
     with pytest.raises(ValueError, match=match):
         g.get_multi_day_activity_notes(_UUID, start, end)
     assert reads == []
 
 
-def test_totals_and_daily_stats_params(api: Api) -> None:
+def test_totals_and_daily_stats_params(api: Api):
     g, reads = api
     g.get_multi_day_activity_totals(_UUID)
     g.get_multi_day_activity_daily_stats(_UUID, ["duration", "avgHr", "duration"])
@@ -144,7 +144,7 @@ def test_totals_and_daily_stats_params(api: Api) -> None:
     )
 
 
-def test_lifetime_stats_adds_counts(api: Api) -> None:
+def test_lifetime_stats_adds_counts(api: Api):
     g, reads = api
     stats = g.get_multi_day_activity_lifetime_stats(["calories"])
     assert stats["count"] == 1
@@ -163,7 +163,7 @@ def test_lifetime_stats_adds_counts(api: Api) -> None:
         ([{"metric": "distance"}], "unknown metrics"),
     ],
 )
-def test_bad_metrics_send_nothing(api: Api, metrics: Any, match: str) -> None:
+def test_bad_metrics_send_nothing(api: Api, metrics: Any, match: str):
     g, reads = api
     with pytest.raises(ValueError, match=match):
         g.get_multi_day_activity_totals(_UUID, metrics)
@@ -173,7 +173,7 @@ def test_bad_metrics_send_nothing(api: Api, metrics: Any, match: str) -> None:
 
 
 @pytest.mark.parametrize("bad", ["", "not-a-uuid", "../list", None, 117670])
-def test_bad_ids_send_nothing(api: Api, bad: Any) -> None:
+def test_bad_ids_send_nothing(api: Api, bad: Any):
     g, reads = api
     for method in (
         g.get_multi_day_activity,
@@ -191,7 +191,7 @@ def test_bad_ids_send_nothing(api: Api, bad: Any) -> None:
     assert reads == []
 
 
-def test_hyphenless_id_is_sent_hyphenated(api: Api) -> None:
+def test_hyphenless_id_is_sent_hyphenated(api: Api):
     g, reads = api
     g.get_multi_day_activity(_UUID.replace("-", "").upper())
     assert reads[0][0] == f"{_M}/{_UUID}"
