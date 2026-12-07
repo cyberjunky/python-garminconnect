@@ -428,6 +428,9 @@ class GarminBase:
         self.garmin_connect_pet_profile_url = f"{pet_profile_service}/pets"
         self.garmin_connect_pet_photo_url = f"{pet_profile_service}/pet"
         self.garmin_connect_activitylist_url = "/activitylist-service/activities"
+        self.garmin_connect_multi_day_activity_url = (
+            "/multidayactivity-service/multi-day-activity"
+        )
         self.garmin_connect_gear_service_url = "/gear-service"
         self.garmin_connect_device_service_url = "/device-service"
         self.garmin_connect_devicesettings_url = "/devicesettings-service/device"

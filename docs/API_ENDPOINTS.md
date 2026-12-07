@@ -305,6 +305,25 @@ feature get a 404.
 | `get_activity_event_types()` | `GET /activity-service/activity/eventTypes` | | yes |
 | `get_activity_segments(activity_id)` | `GET /segment-service/segment/list/{activityId}` | | yes (empty) |
 
+## Multi-day activities (`multidayactivity-service`, `fitnessstats-service`)
+
+A multi-day activity groups the activities of a trip or expedition over several days. Ids are the `multiDayActivityUUID.uuid` strings. The paths are the ones the web app's multi-day activity pages read.
+
+| Method | Endpoint | Notes | Live |
+|---|---|---|---|
+| `get_multi_day_activities(start=0, limit=20)` | `GET /multidayactivity-service/multi-day-activity/list?start&limit` | `[]` when there are none (Garmin answers 204). | yes |
+| `get_multi_day_activity(multi_day_activity_id)` | `GET /multidayactivity-service/multi-day-activity/{uuid}` | `name`, `summary`, `startDate`, `endDate`, `activityIds`, `courseIds`, `accessControlRule`. | yes |
+| `get_multi_day_activity_activities(multi_day_activity_id)` | `GET /activitylist-service/activities/multi-day-activity/{uuid}/{displayName}?start&limit=100&sortOrder=asc` | The timeline; rows as in `get_activities()`. Every page is read. | yes |
+| `get_multi_day_activity_map(multi_day_activity_id)` | `GET /multidayactivity-service/multi-day-activity/{uuid}/activities/mapdetails?start&limit` | `encodedSamples` (encoded polyline) per activity with a track. Every page is read. | yes |
+| `get_multi_day_activity_elevation(multi_day_activity_id)` | `GET /multidayactivity-service/multi-day-activity/{uuid}/activities/elevation` | Combined profile; `activities[].startDurationOffsetSecond`. | yes |
+| `get_multi_day_activity_notes(multi_day_activity_id, start=None, end=None)` | `GET /multidayactivity-service/multi-day-activity/{uuid}/daily-notes?startDate&endDate` | `[{date, note}]`. | yes |
+| `get_multi_day_activity_for_activity(activity_id)` | `GET /multidayactivity-service/multi-day-activity/activity/{activityId}/{displayName}` | The trip an activity belongs to, as a list; `[]` when none. | yes |
+| `get_multi_day_activity_totals(multi_day_activity_id, metrics=None)` | `GET /fitnessstats-service/activity/multi-day-activity/{uuid}/lifetime-stats/{displayName}?groupByParentActivityType=false&metric=...` | `stats.all.<metric>` with `count`, `min`, `max`, `avg`, `sum`. Durations in milliseconds, distance and elevation in centimeters. Default metrics: distance, duration, elevationGain. | yes |
+| `get_multi_day_activity_daily_stats(multi_day_activity_id, metrics=None)` | `GET /fitnessstats-service/activity/multi-day-activity/{uuid}/stats/{displayName}?groupByParentActivityType=true&aggregation=daily&metric=...` | Per day, split by parent activity type. | yes |
+| `get_multi_day_activity_lifetime_stats(metrics=None)` | `GET /fitnessstats-service/activity/multi-day-activity/lifetime-stats?metric=...` and `GET /multidayactivity-service/multi-day-activity/lifetime-stats` | Totals over all trips, plus `count` (trips) and `days`. | yes |
+
+Creating, editing and deleting multi-day activities (`POST`, `PUT`, `DELETE /multidayactivity-service/multi-day-activity[/{uuid}]`) and setting daily notes (`PATCH .../{uuid}/daily-notes`) are not implemented yet; all four worked when sent directly on a test account. Photos and LiveTrack sessions of a trip are not implemented.
+
 ## Gear (`gear-service` v2)
 
 | Method | Request | Notes | Verified |
