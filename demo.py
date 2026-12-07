@@ -1174,6 +1174,43 @@ menu_categories = {
                 "desc": "Activity type for FIT sport 1, sub-sport 0",
                 "key": "get_activity_type_for_fit_sport",
             },
+            "j": {"desc": "Multi-day activities", "key": "get_multi_day_activities"},
+            "k": {
+                "desc": "One multi-day activity (interactive)",
+                "key": "get_multi_day_activity",
+            },
+            "l": {
+                "desc": "Activities of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_activities",
+            },
+            "m": {
+                "desc": "Map tracks of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_map",
+            },
+            "n": {
+                "desc": "Elevation of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_elevation",
+            },
+            "o": {
+                "desc": "Daily notes of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_notes",
+            },
+            "p": {
+                "desc": "Totals of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_totals",
+            },
+            "r": {
+                "desc": "Daily stats of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_daily_stats",
+            },
+            "s": {
+                "desc": "Multi-day activity of latest activity",
+                "key": "get_multi_day_activity_for_activity",
+            },
+            "t": {
+                "desc": "Lifetime multi-day activity stats",
+                "key": "get_multi_day_activity_lifetime_stats",
+            },
         },
     },
     "f": {
@@ -5799,6 +5836,27 @@ def _pick(items: list, label: str, show) -> Any | None:
     return items[int(choice) - 1]
 
 
+def _multi_day_entry(api: Garmin, method: str) -> None:
+    """Pick one of the account's multi-day activities and call a read on it."""
+    try:
+        trip = _pick(
+            api.get_multi_day_activities(limit=50),
+            "multi-day activity",
+            lambda t: f"{t.get('name')} ({t.get('startDate')} to {t.get('endDate')})",
+        )
+        if not trip:
+            return
+        uuid = (trip.get("multiDayActivityUUID") or {}).get("uuid")
+        call_and_display(
+            getattr(api, method),
+            uuid,
+            method_name=method,
+            api_call_desc=f"api.{method}('{uuid}')",
+        )
+    except Exception as e:
+        print(f"❌ Error reading multi-day activity: {e}")
+
+
 def update_gear_notes_data(api: Garmin) -> None:
     """Edit the notes of a piece of gear (gear-service v2)."""
     try:
@@ -8065,6 +8123,36 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 lambda: (_today(), (config.today + timedelta(days=60)).isoformat()),
             ),
             "get_workout_count": _web(api, "get_workout_count"),
+            "get_multi_day_activities": _web(api, "get_multi_day_activities"),
+            "get_multi_day_activity": lambda: _multi_day_entry(
+                api, "get_multi_day_activity"
+            ),
+            "get_multi_day_activity_activities": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_activities"
+            ),
+            "get_multi_day_activity_map": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_map"
+            ),
+            "get_multi_day_activity_elevation": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_elevation"
+            ),
+            "get_multi_day_activity_notes": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_notes"
+            ),
+            "get_multi_day_activity_totals": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_totals"
+            ),
+            "get_multi_day_activity_daily_stats": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_daily_stats"
+            ),
+            "get_multi_day_activity_for_activity": _web(
+                api,
+                "get_multi_day_activity_for_activity",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_multi_day_activity_lifetime_stats": _web(
+                api, "get_multi_day_activity_lifetime_stats"
+            ),
             "get_workout_sport_types": _web(api, "get_workout_sport_types"),
             "get_workout_types": _web(api, "get_workout_types"),
             "get_strength_benchmarks": _web(api, "get_strength_benchmarks"),
