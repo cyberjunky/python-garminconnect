@@ -7,6 +7,14 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **Strength benchmarks can be set and deleted**: new `set_strength_benchmark()` saves an exercise's one-rep max, as the web app's benchmark dialog does (`POST /workout-service/benchmarks` for a new one, `PUT /workout-service/benchmarks/{id}` to change it), and `delete_strength_benchmark()` removes it. Strength workouts with a "% of 1RM" target are based on these. Saved benchmarks show up in `get_strength_benchmarks()` with an `id`.
+
+- **More workout reads**: `get_workout_schedule_summary()` (how many workouts are scheduled in a range, from the Garmin Connect app), `export_workout_schedule()` (the web app's schedule export, with each workout's steps), `get_workout_sports()` (the sports a workout can be made for) and `get_workout_sport_type_counts()` (workouts per sport). All were tested live on a test account and are in `demo.py`.
+
 ## [0.3.22] - 2026-12-06
 
 ### Added
