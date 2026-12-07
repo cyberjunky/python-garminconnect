@@ -1378,6 +1378,10 @@ menu_categories = {
                 "desc": "Delete a recipe (interactive)",
                 "key": "delete_recipe",
             },
+            "I": {
+                "desc": "Change an other-nutrient goal (interactive)",
+                "key": "update_nutrient_goals",
+            },
         },
     },
 }
@@ -6179,6 +6183,37 @@ def update_nutrition_settings_data(api: Garmin) -> None:
         print(f"❌ Error updating nutrition settings: {e}")
 
 
+def update_nutrient_goals_data(api: Garmin) -> None:
+    """Change one other-nutrient goal (fiber, added sugar, ...) from today on."""
+    cdate = _today()
+    try:
+        current = api.get_nutrition_daily_settings(cdate) or {}
+        block = current.get("micronutrientsSettings") or {}
+        for entry in block.get("micronutrients") or []:
+            goal = entry.get("goalValue")
+            shown = "shown" if entry.get("enabled") else "hidden"
+            print(f"  {entry.get('key')}: {goal} {entry.get('unit')} ({shown})")
+        key = input("Nutrient to change (key, blank to cancel): ").strip()
+        goal = input(f"New daily goal for {key}: ").strip()
+        if not key or not goal.replace(".", "", 1).isdecimal():
+            print("Cancelled")
+            return
+        print("ℹ️ Garmin keeps this as a new version from today; it cannot be deleted")
+        if input("Save it? (y/N): ").strip().lower() != "y":
+            print("Cancelled")
+            return
+        goals = {key: float(goal)}
+        call_and_display(
+            api.update_nutrient_goals,
+            cdate,
+            goals,
+            method_name="update_nutrient_goals",
+            api_call_desc=f"api.update_nutrient_goals({cdate!r}, {goals!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error updating nutrient goals: {e}")
+
+
 def _pick_custom_food(api: Garmin) -> dict | None:
     foods = _all_pages(api.get_custom_foods, "customFoods", "moreDataAvailable")
     return _pick(foods, "custom food", _food_label_short)
@@ -8226,6 +8261,7 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "recognize_food_image": lambda: recognize_food_image_data(api),
             "update_nutrition_meals": lambda: update_nutrition_meals_data(api),
             "update_nutrition_settings": lambda: update_nutrition_settings_data(api),
+            "update_nutrient_goals": lambda: update_nutrient_goals_data(api),
             "calculate_nutrition_goals": _web(
                 api,
                 "calculate_nutrition_goals",

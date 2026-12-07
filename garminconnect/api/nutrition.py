@@ -98,6 +98,45 @@ VALID_ACTIVITY_LEVELS = frozenset(
         "EXTREMELY_ACTIVE",
     }
 )
+# The "other nutrient" goals the app offers, with the unit each goal is in.
+NUTRIENT_GOAL_UNITS = MappingProxyType(
+    {
+        "fiber": "g",
+        "addedSugars": "g",
+        "saturatedFat": "g",
+        "iron": "mg",
+        "vitaminA": "mcg",
+        "vitaminD": "mcg",
+        "calcium": "mg",
+    }
+)
+VALID_NUTRIENT_GOAL_KEYS = frozenset(NUTRIENT_GOAL_UNITS)
+# How many other nutrients the app lets the user show while tracking them.
+MIN_SHOWN_NUTRIENTS, MAX_SHOWN_NUTRIENTS = 2, 3
+# The settings fields the web app's goal set-up sends back as read, and those
+# it sends as null (the meals keep their own times). It leaves out the rest
+# (effectiveDate, nutritionStatus, dailyViewType).
+_GOAL_SETUP_FIELDS = (
+    "weightChangeType",
+    "regionCode",
+    "languageCode",
+    "activeDailyCalories",
+    "userDefinedActiveCalories",
+    "weightChangeRate",
+    "calorieGoal",
+    "macroGoals",
+    "targetDate",
+    "startingWeight",
+    "targetWeightGoal",
+    "autoCalorieAdjustment",
+)
+_GOAL_SETUP_CLEARED = (
+    "dailyTimelineStartTime",
+    "dailyTimelineEndTime",
+    "activityLevel",
+)
+# A goal above this is a typo (calcium, the largest, is about 1,000 mg a day).
+_MAX_NUTRIENT_GOAL = 100_000
 # The web app marks what it logs as coming from Garmin Connect Web.
 _LOG_SOURCE = "GCW"
 # Both are used with fullmatch(); [0-9] keeps out non-ASCII digits.
@@ -203,6 +242,92 @@ def _merge_changes(
             else value
         )
     return merged
+
+
+def _nutrient_keys(value: Any, name: str) -> list[str]:
+    """Return a list of other-nutrient keys, in the order given, without repeats."""
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise ValueError(f"{name} must be a list of nutrient keys")
+    keys = []
+    for key in value:
+        if key not in VALID_NUTRIENT_GOAL_KEYS:
+            raise ValueError(
+                f"{name}: unknown nutrient {key!r}; use one of "
+                f"{sorted(VALID_NUTRIENT_GOAL_KEYS)}"
+            )
+        if key in keys:
+            raise ValueError(f"{name}: {key!r} is given twice")
+        keys.append(key)
+    return keys
+
+
+def _nutrient_goal_values(goals: Any) -> dict[str, float]:
+    """Check ``{"fiber": 32, ...}`` and return the goals as floats."""
+    if not isinstance(goals, dict) or not goals:
+        raise ValueError("goals must be a non-empty dict of nutrient key to goal")
+    out = {}
+    for key, value in goals.items():
+        if key not in VALID_NUTRIENT_GOAL_KEYS:
+            raise ValueError(
+                f"goals: unknown nutrient {key!r}; use one of "
+                f"{sorted(VALID_NUTRIENT_GOAL_KEYS)}"
+            )
+        amount = _amount(value, f"goals[{key!r}]", allow_zero=False)
+        if amount > _MAX_NUTRIENT_GOAL:
+            raise ValueError(
+                f"goals[{key!r}] must be at most {_MAX_NUTRIENT_GOAL} "
+                f"{NUTRIENT_GOAL_UNITS[key]}"
+            )
+        out[key] = amount
+    return out
+
+
+def _stored_nutrients(block: dict[str, Any], cdate: str) -> list[dict[str, Any]]:
+    """Return the stored other-nutrient entries, each a dict with a known key."""
+    entries = block.get("micronutrients")
+    if not isinstance(entries, list) or not entries:
+        raise GarminConnectConnectionError(
+            f"no other-nutrient goals in the nutrition settings for {cdate}"
+        )
+    seen = set()
+    for entry in entries:
+        key = entry.get("key") if isinstance(entry, dict) else None
+        if key not in VALID_NUTRIENT_GOAL_KEYS or key in seen:
+            raise GarminConnectConnectionError(
+                f"unexpected other-nutrient entry in the settings for {cdate}: {key!r}"
+            )
+        seen.add(key)
+    return entries
+
+
+def _age_on(birth_date: Any, cdate: str) -> int:
+    """Return the age in whole years on ``cdate`` for a ``YYYY-MM-DD`` birth date."""
+    try:
+        born = date.fromisoformat(str(birth_date)[:10])
+    except ValueError:
+        raise ValueError(
+            "the profile's birth date could not be read: give the goals of the "
+            "hidden nutrients in goals"
+        ) from None
+    on = date.fromisoformat(cdate)
+    return on.year - born.year - ((on.month, on.day) < (born.month, born.day))
+
+
+def _is_goal(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    )
+
+
+def _order(entry: dict[str, Any]) -> float:
+    """Sort key for an other-nutrient entry: its displayOrder, unordered ones last."""
+    value = entry.get("displayOrder")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return math.inf
 
 
 def _log_ids(value: Any) -> list[str]:
@@ -1358,8 +1483,8 @@ class NutritionMixin(GarminBase):
             raise ValueError("changes must be a non-empty dict of settings")
         if "micronutrientsSettings" in changes:
             raise ValueError(
-                "micronutrientsSettings can't be changed here: Garmin rejects "
-                "the block when it is sent back"
+                "micronutrientsSettings can't be changed here: use "
+                "update_nutrient_goals()"
             )
         with self._edit_lock():
             self._check_settled("settings")
@@ -1367,35 +1492,176 @@ class NutritionMixin(GarminBase):
             current = self.connectapi(url)
             if not isinstance(current, dict) or not current:
                 raise GarminConnectConnectionError(f"no nutrition settings for {cdate}")
-            # Garmin rejects its own micronutrientsSettings block when it is sent
-            # back unchanged, and leaving it out keeps it as it is.
+            # This PUT doesn't save micronutrientsSettings (see
+            # update_nutrient_goals), and leaving the block out keeps it as it is.
             current.pop("micronutrientsSettings", None)
             body = _merge_changes(current, changes, "settings")
-            what, where = f"the settings from {cdate}", f"the settings for {cdate}"
-            logger.debug("Updating nutrition settings from %s", cdate)
-            try:
-                resp = self.client.put(
-                    "connectapi",
-                    url,
-                    json=body,
-                    params={"handleFutureLoggedFoodDeletion": "false"},
+            return self._put_settings(cdate, body)
+
+    def update_nutrient_goals(
+        self,
+        cdate: str,
+        goals: dict[str, float] | None = None,
+        shown: list[str] | None = None,
+        tracking: bool | None = None,
+    ) -> Any:
+        """Change the "other nutrient" goals from ``cdate`` on.
+
+        ``goals`` maps a nutrient key to its new daily goal, in the unit
+        :data:`NUTRIENT_GOAL_UNITS` gives for it (``fiber``, ``addedSugars``
+        and ``saturatedFat`` in g, ``iron`` and ``calcium`` in mg,
+        ``vitaminA`` and ``vitaminD`` in mcg): ``{"fiber": 32}``. Nutrients
+        left out keep their goal. ``shown`` lists the nutrients the app shows,
+        in that order: two or three keys, as the app allows (also when
+        tracking is off); the others are hidden. Left out, the shown ones stay. ``tracking`` turns other-nutrient
+        tracking on or off.
+
+        Sends what the web app's Other Nutrient Goals page sends: the settings
+        in effect on ``cdate`` with the new ``micronutrientsSettings`` block,
+        as PUT /nutrition-service/settings/{date} with the header
+        ``version: 2`` (without it Garmin answers 200 but keeps the old block).
+        As with :meth:`update_nutrition_settings`, each call saves a new
+        settings version from ``cdate`` on, which can't be deleted; calories,
+        macros and meals are kept.
+
+        Every nutrient is sent with a goal, as the web app does. Garmin's
+        settings leave out the goals of hidden nutrients, so those come from
+        ``goals`` or else from Garmin's guidance for the user's age and gender
+        (:meth:`get_micronutrient_guidance`), read from the profile.
+        """
+        cdate = _validate_date_format(cdate, "cdate")
+        if goals is None and shown is None and tracking is None:
+            raise ValueError("give goals, shown or tracking to change")
+        new_goals = _nutrient_goal_values(goals) if goals is not None else {}
+        new_shown = _nutrient_keys(shown, "shown") if shown is not None else None
+        if new_shown is not None and not (
+            MIN_SHOWN_NUTRIENTS <= len(new_shown) <= MAX_SHOWN_NUTRIENTS
+        ):
+            raise ValueError(
+                f"shown must list {MIN_SHOWN_NUTRIENTS} to {MAX_SHOWN_NUTRIENTS} "
+                "nutrients"
+            )
+        if tracking is not None and not isinstance(tracking, bool):
+            raise ValueError("tracking must be True or False")
+        with self._edit_lock():
+            self._check_settled("settings")
+            url = f"{self.garmin_connect_nutrition_daily_settings}/{cdate}"
+            current = self.connectapi(url)
+            if not isinstance(current, dict) or not current:
+                raise GarminConnectConnectionError(f"no nutrition settings for {cdate}")
+            block = current.get("micronutrientsSettings")
+            block = block if isinstance(block, dict) else {}
+            entries = _stored_nutrients(block, cdate)
+            ordered = sorted(entries, key=_order)
+            stored = {e["key"] for e in entries}
+            unknown = sorted((set(new_goals) | set(new_shown or [])) - stored)
+            if unknown:
+                raise ValueError(f"the settings for {cdate} have no goal for {unknown}")
+            if new_shown is None:
+                # The ones shown now, in the order they are shown in.
+                new_shown = [e["key"] for e in ordered if e.get("enabled") is True]
+            is_tracking = (
+                block.get("isTrackingEnabled") if tracking is None else tracking
+            )
+            if is_tracking is not False and not (
+                MIN_SHOWN_NUTRIENTS <= len(new_shown) <= MAX_SHOWN_NUTRIENTS
+            ):
+                raise ValueError(
+                    f"{len(new_shown)} nutrients are shown on {cdate}; give shown "
+                    f"with {MIN_SHOWN_NUTRIENTS} to {MAX_SHOWN_NUTRIENTS}"
                 )
-            except Exception as e:
-                # A 4xx is a definite rejection. Anything else (a timeout, a 5xx)
-                # may still be applied, so the settings are read on every lookup
-                # for a while.
-                if not _rejected(e):
-                    self._nutrition_uncached_until = monotonic() + _LOCALE_TTL
-                self._mark_unsettled("settings", e)
-                _note_if_unsure(e, what, where)
-                raise
-            finally:
-                # The food-database region and language may have changed (even
-                # if no answer came back), so no earlier lookup is reused.
-                self._nutrition_settings_version += 1
-                with _LOCALE_LOCK:
-                    self._nutrition_locale_cache = None
-            return self._accepted(resp, what, where)
+            values = {
+                e["key"]: e["goalValue"]
+                for e in entries
+                if _is_goal(e.get("goalValue"))
+            } | new_goals
+            missing = [e["key"] for e in entries if e["key"] not in values]
+            if missing:
+                values = self._guidance_goals(cdate, missing) | values
+            hidden = [e["key"] for e in ordered if e["key"] not in new_shown]
+            order = {key: i for i, key in enumerate(new_shown + hidden)}
+            nutrients = [
+                {
+                    **e,
+                    "goalValue": values[e["key"]],
+                    "enabled": e["key"] in new_shown,
+                    "displayOrder": order[e["key"]],
+                }
+                for e in entries
+            ]
+            nutrients.sort(key=lambda e: e["displayOrder"])
+            # What the web app's Other Nutrient Goals page sends. Without
+            # "version: 2" Garmin answers 200 but keeps the old block.
+            body = {k: current[k] for k in _GOAL_SETUP_FIELDS if k in current}
+            body |= dict.fromkeys(_GOAL_SETUP_CLEARED)
+            body["micronutrientsSettings"] = {
+                **block,
+                "isTrackingEnabled": is_tracking,
+                "micronutrients": nutrients,
+            }
+            return self._put_settings(cdate, body, headers={"version": "2"})
+
+    def _guidance_goals(self, cdate: str, keys: list[str]) -> dict[str, float]:
+        """Return Garmin's suggested goals for ``keys``, for the user's age and gender."""
+        profile = self.get_user_profile()
+        data = profile.get("userData") if isinstance(profile, dict) else None
+        data = data if isinstance(data, dict) else {}
+        gender = data.get("gender")
+        if gender not in VALID_NUTRITION_GENDERS or not data.get("birthDate"):
+            raise ValueError(
+                f"no goal is stored for {keys} and the profile has no gender or "
+                "birth date to look one up: give them in goals"
+            )
+        age = _age_on(data["birthDate"], cdate)
+        if not 0 <= age <= 130:
+            raise ValueError(
+                f"no goal is stored for {keys} and the profile's birth date gives "
+                f"an age of {age}: give them in goals"
+            )
+        guidance = self.get_micronutrient_guidance(max(age, 1), gender)
+        found = {
+            e.get("key"): float(e["goalValue"])
+            for e in guidance or []
+            if isinstance(e, dict) and _is_goal(e.get("goalValue"))
+        }
+        lacking = [k for k in keys if k not in found]
+        if lacking:
+            raise ValueError(
+                f"Garmin suggests no goal for {lacking}: give them in goals"
+            )
+        return {k: found[k] for k in keys}
+
+    def _put_settings(
+        self, cdate: str, body: dict[str, Any], headers: dict[str, str] | None = None
+    ) -> Any:
+        """PUT a whole settings record from ``cdate`` on; the caller holds the edit lock."""
+        url = f"{self.garmin_connect_nutrition_daily_settings}/{cdate}"
+        what, where = f"the settings from {cdate}", f"the settings for {cdate}"
+        logger.debug("Updating nutrition settings from %s", cdate)
+        try:
+            resp = self.client.put(
+                "connectapi",
+                url,
+                json=body,
+                params={"handleFutureLoggedFoodDeletion": "false"},
+                **({"headers": headers} if headers else {}),
+            )
+        except Exception as e:
+            # A 4xx is a definite rejection. Anything else (a timeout, a 5xx)
+            # may still be applied, so the settings are read on every lookup
+            # for a while.
+            if not _rejected(e):
+                self._nutrition_uncached_until = monotonic() + _LOCALE_TTL
+            self._mark_unsettled("settings", e)
+            _note_if_unsure(e, what, where)
+            raise
+        finally:
+            # The food-database region and language may have changed (even
+            # if no answer came back), so no earlier lookup is reused.
+            self._nutrition_settings_version += 1
+            with _LOCALE_LOCK:
+                self._nutrition_locale_cache = None
+        return self._accepted(resp, what, where)
 
     def calculate_nutrition_goals(
         self,

@@ -904,9 +904,284 @@ def test_update_nutrition_settings_leaves_micronutrients_out(wapi):
     g.update_nutrition_settings("2026-12-04", {"calorieGoal": 2400})
     assert "micronutrientsSettings" not in client.calls[-1][2]["json"]
     sent = len(client.calls)
-    with pytest.raises(ValueError, match="micronutrientsSettings"):
+    with pytest.raises(ValueError, match="update_nutrient_goals"):
         g.update_nutrition_settings("2026-12-04", {"micronutrientsSettings": micro})
     assert len(client.calls) == sent
+
+
+# --- other nutrient goals ------------------------------------------------------
+
+_PROFILE = "/userprofile-service/userprofile/user-settings"
+
+
+def _nutrient(name, key, unit, order, goal=None, enabled=False):
+    entry = {"name": name, "key": key, "unit": unit, "enabled": enabled}
+    if goal is not None:
+        entry["goalValue"] = goal
+    return entry | {"displayOrder": order}
+
+
+def _micro(tracking=True):
+    """The block as Garmin returns it: hidden nutrients have no goal."""
+    return {
+        "isTrackingEnabled": tracking,
+        "micronutrients": [
+            _nutrient("Fiber", "fiber", "g", 0, 32.0, True),
+            _nutrient("Added Sugar", "addedSugars", "g", 1, 57.0, True),
+            _nutrient("Saturated Fat", "saturatedFat", "g", 2, 25.0, True),
+            _nutrient("Iron", "iron", "mg", 3),
+            _nutrient("Vitamin A", "vitaminA", "mcg", 4),
+            _nutrient("Vitamin D", "vitaminD", "mcg", 5),
+            _nutrient("Calcium", "calcium", "mg", 6),
+        ],
+    }
+
+
+_GUIDANCE = [
+    _nutrient("Fiber", "fiber", "g", 0, 38.0, True),
+    _nutrient("Added Sugar", "addedSugars", "g", 1, 36.0, True),
+    _nutrient("Saturated Fat", "saturatedFat", "g", 2, 22.0, True),
+    _nutrient("Iron", "iron", "mg", 3, 8.0),
+    _nutrient("Vitamin A", "vitaminA", "mcg", 4, 900.0),
+    _nutrient("Vitamin D", "vitaminD", "mcg", 5, 15.0),
+    _nutrient("Calcium", "calcium", "mg", 6, 1000.0),
+]
+
+
+@pytest.fixture
+def napi(wapi):
+    g, rec, client = wapi
+    rec.responses[f"{_N}/settings/"] = {
+        "calorieGoal": 2280,
+        "macroGoals": {"carbs": 224.0, "fat": 76.0, "protein": 175.0},
+        **_SETTINGS,
+        "dailyTimelineStartTime": "07:00:00",
+        "effectiveDate": "2026-11-30",
+        "dailyViewType": "CLASSICAL_VIEW",
+        "micronutrientsSettings": _micro(),
+    }
+    rec.responses[f"{_N}/metadata/micronutrients/guidance"] = _GUIDANCE
+    rec.responses[_PROFILE] = {
+        "userData": {"gender": "MALE", "birthDate": "1990-12-05"}
+    }
+    return g, rec, client
+
+
+def _sent_nutrients(client):
+    method, path, kw = client.calls[-1]
+    assert (method, path) == ("PUT", f"{_N}/settings/2026-12-04")
+    assert kw["params"] == {"handleFutureLoggedFoodDeletion": "false"}
+    # Without it Garmin answers 200 but keeps the old goals.
+    assert kw["headers"] == {"version": "2"}
+    block = kw["json"]["micronutrientsSettings"]
+    return block, {e["key"]: e for e in block["micronutrients"]}
+
+
+def test_nutrient_goals_change_one_goal_and_keep_the_rest(napi):
+    g, rec, client = napi
+    g.update_nutrient_goals("2026-12-04", goals={"fiber": 35})
+    block, sent = _sent_nutrients(client)
+    body = client.calls[-1][2]["json"]
+    # The other settings go back as the web app sends them.
+    assert body["calorieGoal"] == 2280
+    assert body["macroGoals"] == {"carbs": 224.0, "fat": 76.0, "protein": 175.0}
+    assert body["regionCode"] == "PT"
+    assert body["dailyTimelineStartTime"] is None
+    assert body["activityLevel"] is None
+    assert "effectiveDate" not in body
+    assert "dailyViewType" not in body
+    assert block["isTrackingEnabled"] is True
+    assert sent["fiber"] == {
+        "name": "Fiber",
+        "key": "fiber",
+        "unit": "g",
+        "goalValue": 35.0,
+        "enabled": True,
+        "displayOrder": 0,
+    }
+    assert sent["addedSugars"]["goalValue"] == 57.0
+    assert sent["saturatedFat"]["goalValue"] == 25.0
+    assert [e["key"] for e in block["micronutrients"]] == [
+        "fiber",
+        "addedSugars",
+        "saturatedFat",
+        "iron",
+        "vitaminA",
+        "vitaminD",
+        "calcium",
+    ]
+
+
+def test_nutrient_goals_fill_hidden_goals_from_guidance(napi):
+    # The web app sends a goal for every nutrient; Garmin's settings have none
+    # for hidden ones, so each gets the goal Garmin suggests for the user.
+    g, rec, client = napi
+    g.update_nutrient_goals("2026-12-04", goals={"fiber": 35})
+    _, sent = _sent_nutrients(client)
+    assert {k: e["goalValue"] for k, e in sent.items()} == {
+        "fiber": 35.0,
+        "addedSugars": 57.0,
+        "saturatedFat": 25.0,
+        "iron": 8.0,
+        "vitaminA": 900.0,
+        "vitaminD": 15.0,
+        "calcium": 1000.0,
+    }
+    assert all(e["enabled"] is False for k, e in sent.items() if k in {"iron"})
+    guidance = next(c for c in rec.calls if c[1].endswith("/guidance"))
+    # Born 1990-12-05: still 35 on 2026-12-04.
+    assert guidance[2]["params"] == {
+        "age": 35,
+        "gender": "MALE",
+        "isPregnant": "false",
+    }
+
+
+def test_nutrient_goals_given_for_hidden_ones_skip_the_guidance(napi):
+    g, rec, client = napi
+    hidden = {"iron": 9, "vitaminA": 800, "vitaminD": 20, "calcium": 1200}
+    g.update_nutrient_goals("2026-12-04", goals=hidden)
+    _, sent = _sent_nutrients(client)
+    assert sent["iron"]["goalValue"] == 9.0
+    assert sent["calcium"]["goalValue"] == 1200.0
+    assert not any(c[1].endswith("/guidance") or c[1] == _PROFILE for c in rec.calls)
+
+
+def test_nutrient_goals_set_what_is_shown_and_its_order(napi):
+    g, _, client = napi
+    g.update_nutrient_goals("2026-12-04", shown=["iron", "fiber"])
+    block, sent = _sent_nutrients(client)
+    assert [(e["key"], e["enabled"]) for e in block["micronutrients"]] == [
+        ("iron", True),
+        ("fiber", True),
+        ("addedSugars", False),
+        ("saturatedFat", False),
+        ("vitaminA", False),
+        ("vitaminD", False),
+        ("calcium", False),
+    ]
+    assert [e["displayOrder"] for e in block["micronutrients"]] == list(range(7))
+    assert sent["addedSugars"]["goalValue"] == 57.0  # hidden, goal kept
+
+
+def test_nutrient_goals_turn_tracking_off(napi):
+    g, _, client = napi
+    g.update_nutrient_goals("2026-12-04", tracking=False)
+    block, sent = _sent_nutrients(client)
+    assert block["isTrackingEnabled"] is False
+    assert sent["fiber"]["enabled"] is True
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"goals": {}, "shown": None},
+        {"goals": {"sodium": 2000}},
+        {"goals": {"fiber": 0}},
+        {"goals": {"fiber": -1}},
+        {"goals": {"fiber": True}},
+        {"goals": {"fiber": float("nan")}},
+        {"goals": {"fiber": 1e9}},
+        {"goals": [("fiber", 30)]},
+        {"shown": ["fiber"]},
+        {"shown": ["fiber", "iron", "calcium", "vitaminD"]},
+        {"shown": ["fiber", "fiber"]},
+        {"shown": "fiber"},
+        {"shown": ["fiber", "potassium"]},
+        {"tracking": "yes"},
+    ],
+)
+def test_nutrient_goals_reject_bad_input_before_sending(napi, kwargs):
+    g, rec, client = napi
+    reads = len(rec.calls)
+    with pytest.raises(ValueError):
+        g.update_nutrient_goals("2026-12-04", **kwargs)
+    assert client.calls == []
+    assert len(rec.calls) == reads
+
+
+def test_nutrient_goals_need_two_or_three_shown_when_tracking(napi):
+    g, rec, client = napi
+    micro = _micro(tracking=False)
+    for entry in micro["micronutrients"]:
+        entry["enabled"] = False
+    rec.responses[f"{_N}/settings/"] = {**_SETTINGS, "micronutrientsSettings": micro}
+    with pytest.raises(ValueError, match="0 nutrients are shown"):
+        g.update_nutrient_goals("2026-12-04", tracking=True)
+    g.update_nutrient_goals("2026-12-04", tracking=True, shown=["fiber", "iron"])
+    block, _ = _sent_nutrients(client)
+    assert block["isTrackingEnabled"] is True
+
+
+def test_nutrient_goals_without_a_profile_ask_for_the_hidden_goals(napi):
+    g, rec, client = napi
+    rec.responses[_PROFILE] = {"userData": {}}
+    with pytest.raises(ValueError, match="give them in goals"):
+        g.update_nutrient_goals("2026-12-04", goals={"fiber": 30})
+    assert client.calls == []
+
+
+def test_nutrient_goals_refuse_a_nutrient_the_settings_lack(napi):
+    g, rec, client = napi
+    micro = _micro()
+    micro["micronutrients"] = micro["micronutrients"][:3]
+    rec.responses[f"{_N}/settings/"] = {**_SETTINGS, "micronutrientsSettings": micro}
+    for kwargs in ({"goals": {"calcium": 1200}}, {"shown": ["fiber", "calcium"]}):
+        with pytest.raises(ValueError, match="calcium"):
+            g.update_nutrient_goals("2026-12-04", **kwargs)
+    assert client.calls == []
+
+
+def test_nutrient_goals_keep_a_missing_tracking_flag(napi):
+    g, rec, client = napi
+    micro = _micro()
+    del micro["isTrackingEnabled"]
+    rec.responses[f"{_N}/settings/"] = {**_SETTINGS, "micronutrientsSettings": micro}
+    g.update_nutrient_goals("2026-12-04", goals={"fiber": 30})
+    block, _ = _sent_nutrients(client)
+    assert block["isTrackingEnabled"] is None
+
+
+@pytest.mark.parametrize("born", ["1800-01-01", "not a date"])
+def test_nutrient_goals_with_an_odd_birth_date_ask_for_the_goals(napi, born):
+    g, rec, client = napi
+    rec.responses[_PROFILE] = {"userData": {"gender": "MALE", "birthDate": born}}
+    with pytest.raises(ValueError, match="in goals"):
+        g.update_nutrient_goals("2026-12-04", goals={"fiber": 30})
+    assert client.calls == []
+
+
+def test_nutrient_goals_refuse_settings_without_the_block(napi):
+    from garminconnect import GarminConnectConnectionError
+
+    g, rec, client = napi
+    rec.responses[f"{_N}/settings/"] = dict(_SETTINGS)
+    with pytest.raises(GarminConnectConnectionError, match="no other-nutrient"):
+        g.update_nutrient_goals("2026-12-04", goals={"fiber": 30})
+    bad = _micro()
+    bad["micronutrients"].append({"key": "sodium", "goalValue": 2300.0})
+    rec.responses[f"{_N}/settings/"] = {**_SETTINGS, "micronutrientsSettings": bad}
+    with pytest.raises(GarminConnectConnectionError, match="sodium"):
+        g.update_nutrient_goals("2026-12-04", goals={"fiber": 30})
+    assert client.calls == []
+
+
+def test_nutrient_goals_wait_after_an_unanswered_settings_write(napi):
+    import requests
+
+    from garminconnect import GarminConnectConnectionError
+
+    g, _, client = napi
+
+    def timeout(*args, **kwargs):
+        raise requests.exceptions.Timeout("no answer")
+
+    client.put = timeout
+    with pytest.raises(requests.exceptions.Timeout):
+        g.update_nutrient_goals("2026-12-04", goals={"fiber": 30})
+    with pytest.raises(GarminConnectConnectionError, match="may still be saved"):
+        g.update_nutrition_settings("2026-12-04", {"calorieGoal": 2300})
 
 
 def test_calculate_goals(wapi):
