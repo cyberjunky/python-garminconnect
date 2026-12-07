@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **367 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **373 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,7 +52,7 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 445 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 451 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
@@ -61,7 +61,7 @@ Make your selection:
 - **Historical Data & Trends**: 33 methods (date range queries, weekly aggregates, strength totals per exercise, stamina curve change, sleep scores)
 - **Activities & Workouts**: 39 methods (comprehensive activity, workout management, typed workout uploads including strength and swim CSS targets, in-place edit, scheduling, push to device, import, activity type/subtype filtering, earliest-upcoming-workout lookup, activity photos: list, add and remove)
 - **Body Composition & Weight**: 11 methods (weight tracking, body composition)
-- **Goals & Achievements**: 25 methods (challenges, badges, goals, wheelchair pushes goal)
+- **Goals & Achievements**: 31 methods (challenges, badges, goals, wheelchair pushes goal, personal records: add, accept, discard, delete, show or hide types)
 - **Device & Technical**: 14 methods (device info, settings)
 - **Gear & Equipment**: 13 methods (gear management, tracking, creation)
 - **Hydration & Wellness**: 30 methods (hydration, nutrition, blood pressure, menstrual reads and writes, Jet Lag Adviser trips)
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (367 API methods)
+python3 ./demo.py      # comprehensive demo (373 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-445 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+451 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -501,10 +501,14 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 
 </details>
 
-<details><summary><b>Goals, badges & challenges</b> (28)</summary>
+<details><summary><b>Goals, badges & challenges</b> (34)</summary>
 
 | Method | Description |
 | --- | --- |
+| `accept_personal_record_candidate(candidate_id)` | Accept a personal-record candidate and return the new record. |
+| `add_personal_record(type_id, value, record_date)` | Add a personal record by hand and return it. |
+| `delete_personal_record(record_id)` | Delete a personal record. |
+| `delete_personal_record_candidate(candidate_id)` | Discard a personal-record candidate. |
 | `get_active_adhoc_challenges()` | Return ad-hoc (friend) challenges that are still running. |
 | `get_adhoc_challenges(start, limit)` | Return adhoc challenges for the current user. |
 | `get_available_badge_challenges(start, limit)` | Return available badge challenges. |
@@ -526,6 +530,7 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 | `get_non_completed_badge_challenges(start, limit)` | Return badge challenges that are not completed yet. |
 | `get_personal_record(include_history=None, months=None)` | Return personal records for current user. |
 | `get_personal_record_candidates()` | Return personal-record candidates awaiting confirmation. |
+| `get_personal_record_candidates_for_activity(activity_id)` | Return the personal-record candidates one activity set. |
 | `get_personal_record_types()` | Return the personal-record type definitions (id, key, sport, bounds). |
 | `get_personal_records_for_activity(activity_id)` | Return personal records set by one activity. |
 | `get_pushes_goal(cdate=None)` | Return the effective wheelchair pushes goal for a day (device vs. user goal). |
@@ -533,6 +538,7 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 | `get_user_goals()` | Return the user's wellness goals (steps, weight, calories, ...). |
 | `get_weight_goal(start, end)` | Return the weight goal(s) in effect over a date range. |
 | `set_daily_goal(goal_type, value, cdate=None)` | Set a daily wellness goal such as intensity minutes, floors or hydration. |
+| `set_personal_record_type_visible(type_id, visible)` | Show or hide a personal-record type and return it. |
 
 </details>
 
@@ -1124,7 +1130,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 367 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 373 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 
