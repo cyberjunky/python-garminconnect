@@ -89,7 +89,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Api:
     return g, calls, reads
 
 
-def test_candidates_for_activity(api: Api) -> None:
+def test_candidates_for_activity(api: Api):
     g, _, reads = api
     g.get_personal_record_candidates_for_activity("25291253764")
     assert reads[-1][0] == f"{_BASE}/personalrecordcandidate/activity/25291253764"
@@ -98,7 +98,7 @@ def test_candidates_for_activity(api: Api) -> None:
         g.get_personal_record_candidates_for_activity(not_an_id)
 
 
-def test_add_personal_record(api: Api) -> None:
+def test_add_personal_record(api: Api):
     g, calls, _ = api
     g.add_personal_record(3, 1500, "2026-12-01")
     method, url, kw = calls[-1]
@@ -124,16 +124,14 @@ def test_add_personal_record(api: Api) -> None:
         ((0, 1500, "2026-12-01"), "type_id"),
     ],
 )
-def test_add_personal_record_refuses_bad_input(
-    api: Api, args: tuple, match: str
-) -> None:
+def test_add_personal_record_refuses_bad_input(api: Api, args: tuple, match: str):
     g, calls, _ = api
     with pytest.raises(ValueError, match=match):
         g.add_personal_record(*args)
     assert calls == []
 
 
-def test_accept_candidate_sends_it_back_without_its_id(api: Api) -> None:
+def test_accept_candidate_sends_it_back_without_its_id(api: Api):
     g, calls, _ = api
     out = g.accept_personal_record_candidate(3091392314)
     method, url, kw = calls[-1]
@@ -144,7 +142,7 @@ def test_accept_candidate_sends_it_back_without_its_id(api: Api) -> None:
     assert _CANDIDATES[0]["id"] == 3091392314
 
 
-def test_delete_candidate(api: Api) -> None:
+def test_delete_candidate(api: Api):
     g, calls, _ = api
     assert g.delete_personal_record_candidate("3091392314") is None
     assert calls[-1][:2] == (
@@ -156,7 +154,7 @@ def test_delete_candidate(api: Api) -> None:
 @pytest.mark.parametrize(
     "method", ["accept_personal_record_candidate", "delete_personal_record_candidate"]
 )
-def test_unknown_candidate_sends_nothing(api: Api, method: str) -> None:
+def test_unknown_candidate_sends_nothing(api: Api, method: str):
     g, calls, _ = api
     with pytest.raises(ValueError, match="not found"):
         getattr(g, method)(1)
@@ -165,7 +163,7 @@ def test_unknown_candidate_sends_nothing(api: Api, method: str) -> None:
     assert calls == []
 
 
-def test_delete_personal_record(api: Api) -> None:
+def test_delete_personal_record(api: Api):
     g, calls, reads = api
     assert g.delete_personal_record(3091392064) is None
     assert calls[-1][:2] == ("DELETE", f"{_BASE}/personalrecord/v2/3091392064")
@@ -173,7 +171,7 @@ def test_delete_personal_record(api: Api) -> None:
     assert reads[-1][1]["params"] == {"includeHistory": "true"}
 
 
-def test_delete_unknown_personal_record_sends_nothing(api: Api) -> None:
+def test_delete_unknown_personal_record_sends_nothing(api: Api):
     g, calls, _ = api
     with pytest.raises(ValueError, match="not found"):
         g.delete_personal_record(42)
@@ -182,7 +180,7 @@ def test_delete_unknown_personal_record_sends_nothing(api: Api) -> None:
     assert calls == []
 
 
-def test_set_personal_record_type_visible(api: Api) -> None:
+def test_set_personal_record_type_visible(api: Api):
     g, calls, _ = api
     g.set_personal_record_type_visible(27, True)
     method, url, kw = calls[-1]
@@ -196,7 +194,7 @@ def test_set_personal_record_type_visible(api: Api) -> None:
 @pytest.mark.parametrize(("type_id", "visible"), [(27, "true"), (27, 1), (99, True)])
 def test_set_personal_record_type_visible_refuses_bad_input(
     api: Api, type_id: int, visible: Any
-) -> None:
+):
     g, calls, _ = api
     with pytest.raises(ValueError):
         g.set_personal_record_type_visible(type_id, visible)
