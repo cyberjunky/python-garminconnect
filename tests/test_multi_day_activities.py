@@ -67,12 +67,12 @@ def test_activities_read_every_page(api: Api) -> None:
 
 def test_map_elevation_and_activity_lookup(api: Api) -> None:
     g, reads = api
-    assert g.get_multi_day_activity_map(_UUID, limit=10) == []
+    assert g.get_multi_day_activity_map(_UUID) == []
     g.get_multi_day_activity_elevation(_UUID)
     assert g.get_multi_day_activity_for_activity("25291253480") == []
     assert reads[0] == (
         f"{_M}/{_UUID}/activities/mapdetails",
-        {"params": {"start": 0, "limit": 10}},
+        {"params": {"start": 0, "limit": 100}},
     )
     assert reads[1][0] == f"{_M}/{_UUID}/activities/elevation"
     assert reads[2][0] == f"{_M}/activity/25291253480/user-uuid"
@@ -139,7 +139,12 @@ def test_lifetime_stats_adds_counts(api: Api) -> None:
 
 @pytest.mark.parametrize(
     ("metrics", "match"),
-    [([], "non-empty"), ("distance", "non-empty"), (["pace"], "unknown metrics")],
+    [
+        ([], "non-empty"),
+        ("distance", "non-empty"),
+        (["pace"], "unknown metrics"),
+        ([{"metric": "distance"}], "unknown metrics"),
+    ],
 )
 def test_bad_metrics_send_nothing(api: Api, metrics: Any, match: str) -> None:
     g, reads = api
@@ -167,3 +172,9 @@ def test_bad_ids_send_nothing(api: Api, bad: Any) -> None:
     with pytest.raises(ValueError, match="activity_id"):
         g.get_multi_day_activity_for_activity(0)
     assert reads == []
+
+
+def test_hyphenless_id_is_sent_hyphenated(api: Api) -> None:
+    g, reads = api
+    g.get_multi_day_activity(_UUID.replace("-", "").upper())
+    assert reads[0][0] == f"{_M}/{_UUID}"
