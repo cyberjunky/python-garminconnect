@@ -485,23 +485,27 @@ class TrainingMixin(GarminBase):
         kind comes back as a list keyed ``climbs``, ``hazards``,
         ``unpavedSections`` or ``highTrafficSections``; a kind that was not
         requested, or that Garmin has nothing for, may be missing (a running
-        course gets only ``hazards``). A hazard has ``type``, ``lat``/``lon``, ``distanceIntoCourse`` (meters),
-        ``lastReported`` and ``confirmCount``.
+        course gets only ``hazards``). A hazard has ``type``,
+        ``lat``/``lon``, ``distanceIntoCourse`` (meters), ``lastReported``
+        and ``confirmCount``.
         """
         course_id = _coerce_positive_id(course_id, "course_id")
         flags = {
-            "fetchClimbs": climbs,
-            "fetchHazards": hazards,
-            "fetchUnpavedSections": unpaved_sections,
-            "fetchHighTrafficSections": high_traffic_sections,
+            "climbs": ("fetchClimbs", climbs),
+            "hazards": ("fetchHazards", hazards),
+            "unpaved_sections": ("fetchUnpavedSections", unpaved_sections),
+            "high_traffic_sections": (
+                "fetchHighTrafficSections",
+                high_traffic_sections,
+            ),
         }
-        for name, value in flags.items():
+        for name, (_, value) in flags.items():
             if not isinstance(value, bool):
-                raise ValueError(f"{name} flag must be a bool")
-        if not any(flags.values()):
+                raise ValueError(f"{name} must be a bool")
+        if not any(value for _, value in flags.values()):
             raise ValueError("at least one kind of feature must be requested")
         url = f"{self.garmin_connect_course_url}/{course_id}/onroute-features"
-        params = {k: "true" if v else "false" for k, v in flags.items()}
+        params = {key: "true" if value else "false" for key, value in flags.values()}
         logger.debug("Requesting on-route features of course %s", course_id)
         return self.connectapi(url, params=params)
 
