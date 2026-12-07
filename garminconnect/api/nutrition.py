@@ -294,8 +294,7 @@ def _stored_nutrients(block: dict[str, Any], cdate: str) -> list[dict[str, Any]]
         key = entry.get("key") if isinstance(entry, dict) else None
         if key not in VALID_NUTRIENT_GOAL_KEYS or key in seen:
             raise GarminConnectConnectionError(
-                f"unexpected other-nutrient entry in the settings for {cdate}: "
-                f"{key!r}"
+                f"unexpected other-nutrient entry in the settings for {cdate}: {key!r}"
             )
         seen.add(key)
     return entries
