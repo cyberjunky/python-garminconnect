@@ -246,6 +246,12 @@ feature get a 404.
 | `get_user_goals()` | `GET /goal-service/goal/user` | Steps/weight/calorie goals (`userGoalPk`). | yes |
 | `get_weight_goal(start, end)` | `GET /goal-service/goal/user/effective/weightgoal/{start}/{end}` | | yes (empty) |
 | `set_daily_goal(goal_type, value, cdate=None)` | `PUT /goal-service/goal/user/effective/{goal-type}/{date}` `{"goalValue", "goalType"}` | `INTENSITY_MINUTES`, `FLOORS_CLIMBED`, `HYDRATION`, `WEIGHT_GRAMS`; path uses `floors-climbed` style except `WEIGHT_GRAMS`. | yes (`FLOORS_CLIMBED`) |
+| `get_effective_goal(goal_type, cdate=None)` | `GET /goal-service/goal/user/effective/{goal-type}/{date}` | One daily goal in effect, `{"goalType", "goalValue"}`; same path form as `set_daily_goal` (the upper-case form gets 400 "Invalid UsergoalType"). | yes (`FLOORS_CLIMBED`) |
+| `get_user_goal(goal_type, tracking_period="DAILY")` | `GET /goal-service/goal/user/{userGoalType}/{trackingPeriodType}` | One user goal (`userGoalPk`, `goalValue`, `startDate`); `{}` when there is none. Periods `DAILY`, `SEVEN_DAYS`. | yes (`STEPS`, `WEIGHT_GRAMS`) |
+| `delete_weight_goal()` | `DELETE /goal-service/goal/user/{userGoalPk}` | What the weight page's delete sends. Reads the goal first and refuses when there is none. | yes |
+| `create_goal(name, goal_type, target, period, start_date=None, activity_type="all")` | `POST /goal-service/goal/goal` | The web app's "Create a New Goal" body. `goal_type`: `duration_accumulation` (seconds), `distance_accumulation` (meters), `energy_accumulation` (kcal), `count_accumulation` (activities); only that target field is set. `period`: `seven_days`, `thirty_days`, `one_month` (must start on the 1st), `annual`. Name up to 49 characters. A later start makes a future goal. | yes |
+| `update_goal(goal_id, name=None, goal_type=None, target=None, period=None, start_date=None, activity_type=None)` | `PUT /goal-service/goal/goal/{id}` | The stored goal with the given fields replaced, plus `id`; answers 204. Changing `goal_type` needs `target`. | yes |
+| `delete_goal(goal_id)` | `DELETE /goal-service/goal/goal/{id}` | Checks the goal is one of the account's active, future or past goals first; answers 204. | yes |
 | `get_badge_attributes()` | `GET /badge-service/badge/attributes` | Types, categories, difficulties. | yes |
 | `get_badge_detail(badge_id)` | `GET /badge-service/badge/detail/v3/{badgeId}` | | yes |
 | `get_latest_earned_badges(limit=5)` | `GET /badge-service/badge/earned/latest/{displayName}?limit` | | yes |
