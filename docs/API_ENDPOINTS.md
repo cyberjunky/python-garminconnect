@@ -360,7 +360,7 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 | Method | Request | Notes | Verified |
 |---|---|---|---|
 | `get_workouts(start, limit, *, my_workouts_only, shared_workouts_only, include_atp, order_by, order_seq, sport_type_keys)` | `GET /workout-service/workouts?start&limit[&myWorkoutsOnly&sharedWorkoutsOnly&includeAtp&orderBy&orderSeq&sportTypeKey…]` | Existing method; the filters are new, optional keywords. | yes |
-| `get_scheduled_workouts_by_period(start, end)` | `GET /workout-service/schedule/workoutScheduleByPeriod?startDate&endDate` | Includes adaptive-plan sessions; the proper source for "next workout". | yes (empty) |
+| `get_scheduled_workouts_by_period(start, end)` | `GET /workout-service/schedule/workoutScheduleByPeriod?startDate&endDate` | Does not return adaptive-plan sessions in observed use; returns workouts exposed by this schedule endpoint. | yes |
 | `get_workout_count(include_atp=False)` | `GET /workout-service/workouts/count?includeAtp` | | yes |
 | `get_workout_sport_types()` | `GET /workout-service/workouts/sport-types` | | yes |
 | `get_workout_types()` | `GET /workout-service/workout/types` | Source of the ids in `garminconnect.workout`. | yes |
@@ -421,7 +421,7 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 |---|---|
 | `get_menstrual_data_for_date(fordate, today_date=None)` | Now sends `todayDate` (defaults to today in the user's timezone) like the web app always does. |
 | `request_reload(cdate, device_id=None)` | Optional device id appended to the path. |
-| `get_next_scheduled_workout()` | Docstring corrected: adaptive-plan sessions are available via `get_scheduled_workouts_by_period`. |
+| `get_next_scheduled_workout()` | Docstring clarified: checks the calendar service for upcoming workouts; for adaptive/Coach plans, use `get_scheduled_workouts` together with `get_adaptive_training_plan_by_id`. |
 | `today()`, `now()`, `get_user_timezone()` | New helpers; every default date/timestamp the library fills in now uses the profile timezone. |
 | All API calls | HTTP 412 Precondition Failed with a reason code raises `GarminConnectConsentRequiredError`, a subclass of `GarminConnectConnectionError`; a 412 without one stays a `GarminConnectConnectionError`. Garmin returns 412 when the account has not granted upload consent; its `reason_code` is the body's `reasonCode` (for file uploads, `detailedImportResult.failures[].messages[].code`), 1 when the owner declined and 2 when they never answered. Verified with `create_manual_activity()` on every account tested, and code 1 with `upload_activity()` on an account that declined; fixed by `grant_upload_consent()`. |
 
