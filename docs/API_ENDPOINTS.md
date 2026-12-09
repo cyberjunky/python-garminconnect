@@ -332,7 +332,7 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 |---|---|
 | `get_menstrual_data_for_date(fordate, today_date=None)` | Now sends `todayDate` (defaults to today in the user's timezone) like the web app always does. |
 | `request_reload(cdate, device_id=None)` | Optional device id appended to the path. |
-| `get_next_scheduled_workout()` | Docstring clarified: adaptive-plan sessions not returned by `get_scheduled_workouts_by_period`. |
+| `get_next_scheduled_workout()` | Docstring clarified: checks the calendar service for upcoming workouts; for adaptive/Coach plans, use `get_scheduled_workouts` together with `get_adaptive_training_plan_by_id`. |
 | `today()`, `now()`, `get_user_timezone()` | New helpers; every default date/timestamp the library fills in now uses the profile timezone. |
 
 ## Differences found and deliberately kept
