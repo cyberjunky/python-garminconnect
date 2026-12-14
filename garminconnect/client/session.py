@@ -297,6 +297,9 @@ class SessionMixin(_ClientState):
         """Refresh auth — DI token refresh or legacy JWT_WEB CAS refresh."""
         with self._token_lock:
             if self.di_token:
+                # Another process sharing the tokenstore may have refreshed.
+                if self._adopt_stored_tokens() and not self._token_expires_soon():
+                    return
                 try:
                     self._refresh_di_token()
                     self._persist_tokens()

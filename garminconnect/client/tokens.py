@@ -82,6 +82,36 @@ def _decode_jwt_payload(token: str) -> dict[str, Any] | None:
         return None
 
 
+def _read_token_file(path: str) -> str:
+    """Read a token file, refusing to follow symlinks.
+
+    A pre-planted symlink must not redirect the read to an attacker-controlled
+    file, so this mirrors the write-side hardening in ``dump()``.
+    """
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(token_file_path(path), flags)
+    with os.fdopen(fd, encoding="utf-8") as token_file:
+        return token_file.read()
+
+
+def _is_newer_token(token: str, current: str) -> bool:
+    """Whether ``token`` was issued after ``current``, for the same account.
+
+    False when either token doesn't say when it was issued.
+    """
+    new, old = _decode_jwt_payload(token), _decode_jwt_payload(current)
+    if not isinstance(new, dict) or not isinstance(old, dict):
+        return False
+    if new.get("garmin_guid") != old.get("garmin_guid"):
+        return False
+    new_iat, old_iat = new.get("iat"), old.get("iat")
+    if not isinstance(new_iat, int | float) or not isinstance(old_iat, int | float):
+        return False
+    return new_iat > old_iat
+
+
 class TokenStoreMixin(_ClientState):
     """Serialize, persist and inspect the DI tokens."""
 
@@ -169,24 +199,42 @@ class TokenStoreMixin(_ClientState):
             raise
 
     def load(self, path: str) -> None:
-        """Read tokens from disk, refusing to follow symlinks.
-
-        A pre-planted symlink must not redirect the read to an attacker-controlled
-        file, so this mirrors the write-side hardening in ``dump()``.
-        """
+        """Read tokens from disk, refusing to follow symlinks."""
         try:
             self._tokenstore_path = path
-            p = token_file_path(path)
-            flags = os.O_RDONLY
-            if hasattr(os, "O_NOFOLLOW"):
-                flags |= os.O_NOFOLLOW
-            fd = os.open(p, flags)
-            with os.fdopen(fd, encoding="utf-8") as token_file:
-                self.loads(token_file.read())
+            self.loads(_read_token_file(path))
         except Exception as e:
             raise GarminConnectConnectionError(
                 f"Token path not loading cleanly: {e}"
             ) from e
+
+    def _adopt_stored_tokens(self) -> bool:
+        """Take over newer tokens another process wrote to our tokenstore.
+
+        Older ones are left alone: the store can hold rejected tokens during a
+        credential login, or an old pair another process saved back.
+
+        Returns whether the in-memory tokens were replaced.
+        """
+        with self._token_lock:
+            if not self._tokenstore_path or not self.di_token:
+                return False
+            try:
+                data = json.loads(_read_token_file(self._tokenstore_path))
+                token = data.get("di_token")
+                refresh_token = data.get("di_refresh_token")
+                client_id = data.get("di_client_id")
+                if not refresh_token or not _is_newer_token(token, self.di_token):
+                    return False
+            except Exception as e:
+                # Type only: a JSON error can quote the file's contents.
+                _LOGGER.debug("Could not re-read the tokenstore: %s", type(e).__name__)
+                return False
+            self.di_token = token
+            self.di_refresh_token = refresh_token
+            self.di_client_id = client_id or self.di_client_id
+            _LOGGER.debug("Adopted tokens refreshed by another process")
+            return True
 
     def loads(self, tokenstore: str) -> None:
         try:

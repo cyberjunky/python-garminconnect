@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Fixed
+
+- **A long-running client recovers after another process refreshes a shared tokenstore**: a client only read the tokenstore at login, so it kept its old tokens after another process refreshed them. Once those stopped working, every call failed with `API Error 401` until a restart. Before refreshing, the client now takes over newer tokens for the same account from the tokenstore. (#517)
+
 ## [0.3.22] - 2026-12-06
 
 ### Added
