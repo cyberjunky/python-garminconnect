@@ -738,6 +738,8 @@ No browser is needed.
 
 **Session lifetime:**
 - DI tokens auto-refresh indefinitely as long as the refresh token remains valid.
+- Several processes can share one tokenstore (say, a long-running server and a cron job).
+  Before refreshing, the library picks up newer tokens that another process saved there.
 - A full re-login with credentials (and possibly MFA) is only needed if the refresh token
   itself expires or is revoked.
 
