@@ -11,7 +11,7 @@ page.
 
 ### Fixed
 
-- **Gear uuids from `get_gear()` now work in the v2 gear methods**: `get_gear()` returns uuids without dashes, but Garmin's v2 gear endpoint only finds gear by the dashed, lower-case form, so `get_gear_details()` failed with a 404 for them. `get_gear_details()`, `set_gear_status()`, `update_gear()` and `delete_gear()` now convert the uuid to that form, so they take it with or without dashes, in upper or lower case. The legacy gear calls still send the uuid as given.
+- **Gear uuids from `get_gear()` now work in the v2 gear methods**: `get_gear()` returns uuids without dashes, but Garmin's v2 gear endpoint only finds gear by the dashed, lower-case form, so `get_gear_details()` failed with a 404 for them. `get_gear_details()`, `set_gear_status()`, `update_gear()` and `delete_gear()` now convert the uuid to that form, so they take it with or without dashes, in upper or lower case. The legacy gear calls still send the uuid as given. (#518)
 
 ## [0.3.22] - 2026-12-06
 
