@@ -573,7 +573,7 @@ python3 ./demo.py      # comprehensive demo (367 API methods)
 | `get_gear(userProfileNumber)` | Return the gear of a user profile number (legacy `filterGear` endpoint). |
 | `get_gear_activities(gearUUID, limit=1000)` | Return the activities a piece of gear was used in. |
 | `get_gear_defaults(userProfileNumber)` | Return the default gear per activity type. |
-| `get_gear_details(gear_uuid)` | Return one piece of gear (v2, dashed uuid). |
+| `get_gear_details(gear_uuid)` | Return one piece of gear (v2). |
 | `get_gear_list(start=0, limit=20, gear_statuses=None, …)` | Return the user's gear from the v2 endpoint the web app uses. |
 | `get_gear_make_models(keywords)` | Search Garmin's make/model catalogue for the gear form's autocomplete. |
 | `get_gear_stats(gearUUID)` | Return statistics (e.g. distance) for specific gear UUID. |
