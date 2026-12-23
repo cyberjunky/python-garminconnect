@@ -309,9 +309,9 @@ feature get a 404.
 
 | Method | Request | Notes | Verified |
 |---|---|---|---|
-| `get_gear_list(start=0, limit=20, gear_statuses=None, gear_type=None, sort_order=None)` | `GET /gear-service/gear/v2/list?start&limit[&gearStatuses&gearType&sortOrder]` | Dashed uuids; `get_gear` returns legacy undashed uuids that v2 does not accept. | yes |
+| `get_gear_list(start=0, limit=20, gear_statuses=None, gear_type=None, sort_order=None)` | `GET /gear-service/gear/v2/list?start&limit[&gearStatuses&gearType&sortOrder]` | Dashed uuids; `get_gear` returns legacy undashed uuids. v2 only finds gear by the dashed, lower-case form, so the methods below convert either form to it. | yes |
 | `get_gear_details(gear_uuid)` | `GET /gear-service/gear/v2/{uuid}` | | yes |
-| `set_gear_status(gear_uuid, status)` | `PUT /gear-service/gear/v2/{uuid}/status/{ACTIVE\|RETIRED}` | | no |
+| `set_gear_status(gear_uuid, status)` | `PUT /gear-service/gear/v2/{uuid}/status/{ACTIVE\|RETIRED}` | | yes |
 | `update_gear(gear_uuid, *, name, brand, model, gear_type, first_use_date, usage_type, max_usage_distance_km, max_usage_duration_min, notes, activity_type_keys)` | `PUT /gear-service/gear/v2/{uuid}` with the complete gear object | Garmin rejects partial bodies (400); the object from `get_gear_details` is sent back with the changed fields. `notes` persists — the legacy `get_gear()` record simply never includes it. | yes |
 | `delete_gear(gear_uuid)` | `DELETE /gear-service/gear/v2/{uuid}` | Gone from `get_gear_details` (404) and `get_gear_list` afterwards. | yes |
 | `get_gear_types()` | `GET /gear-service/gear/types` | | yes |
