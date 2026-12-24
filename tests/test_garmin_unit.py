@@ -2883,7 +2883,7 @@ class Test401RetryFileRewind:
         g = garminconnect.Garmin()
         c = g.client
         monkeypatch.setattr(c, "get_api_headers", dict)
-        monkeypatch.setattr(c, "_refresh_session", lambda: None)
+        monkeypatch.setattr(c, "_refresh_session", lambda **_: None)
         monkeypatch.setattr(c._api_session, "request", request_fn)
         return c
 

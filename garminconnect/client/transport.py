@@ -235,7 +235,7 @@ class ApiTransportMixin(_ClientState):
 
         if resp.status_code == 401:
             with self._token_lock:
-                self._refresh_session()
+                self._refresh_session(raise_on_rejection=True)
             if file_positions is not None and _restore_file_positions(file_positions):
                 headers = self.get_api_headers()
                 headers.update(custom_headers)
