@@ -732,7 +732,7 @@ menu_categories = {
         },
     },
     "6": {
-        "name": "⚖️ Body Composition & Weight",
+        "name": "⚖️  Body Composition & Weight",
         "options": {
             "1": {
                 "desc": "Get body composition for '{today}'",
@@ -1168,7 +1168,7 @@ menu_categories = {
         },
     },
     "d": {
-        "name": "✏️ Activity Editing",
+        "name": "✏️  Activity Editing",
         "options": {
             "1": {
                 "desc": "Set activity description (latest activity)",
