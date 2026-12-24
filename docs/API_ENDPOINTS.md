@@ -192,7 +192,8 @@ account and read back.
 | `move_food_logs(from_date, to_date, log_ids, target_meal_id=None, target_meal_time=None)` | `PUT /nutrition-service/food/logs/bulk` | `action: MOVE`. | yes |
 | `recognize_food_image(image_path, region_code=None, language_code=None)` | `POST /nutrition-service/food/search/image-recognition` | JSON `{imageB64, regionCode, languageCode}`, as the mobile app sends it; JPEG only. | yes |
 | `update_nutrition_meals(cdate, changes)` | `PUT /nutrition-service/meals/{date}` | Saved as a new version from `cdate` on; Garmin allows dates within 30 days of today. | no |
-| `update_nutrition_settings(cdate, changes)` | `PUT /nutrition-service/settings/{date}?handleFutureLoggedFoodDeletion=false` | Read-modify-write; `micronutrientsSettings` is left out (Garmin rejects it sent back). | yes |
+| `update_nutrition_settings(cdate, changes)` | `PUT /nutrition-service/settings/{date}?handleFutureLoggedFoodDeletion=false` | Read-modify-write; `micronutrientsSettings` is left out (this PUT doesn't save it; use `update_nutrient_goals`). | yes |
+| `update_nutrient_goals(cdate, goals=None, shown=None, tracking=None)` | `PUT /nutrition-service/settings/{date}?handleFutureLoggedFoodDeletion=false`, header `version: 2` | Sends the web app's goal set-up body with a new `micronutrientsSettings` block (fiber, added sugar, saturated fat, iron, vitamins A and D, calcium; 2–3 shown). Without `version: 2` Garmin answers 200 but keeps the old block. Hidden nutrients' goals, which the GET leaves out, are filled from `get_micronutrient_guidance` for the profile's age and gender. | yes |
 | `calculate_nutrition_goals(weight_change_type, current_weight_grams, target_weight_grams, ...)` | `POST /nutrition-service/settings/calculateGoals` | Needs an activity level or active calories; nothing is saved. | yes |
 | `get_custom_foods(query=None, start=0, limit=20)` | `GET /nutrition-service/customFood?searchExpression&start&limit&includeContent=true` |  | yes |
 | `get_custom_food(custom_food_id)` | `GET /nutrition-service/customFood?customFoodUuid` |  | yes |
@@ -252,6 +253,12 @@ feature get a 404.
 | `get_user_goals()` | `GET /goal-service/goal/user` | Steps/weight/calorie goals (`userGoalPk`). | yes |
 | `get_weight_goal(start, end)` | `GET /goal-service/goal/user/effective/weightgoal/{start}/{end}` | | yes (empty) |
 | `set_daily_goal(goal_type, value, cdate=None)` | `PUT /goal-service/goal/user/effective/{goal-type}/{date}` `{"goalValue", "goalType"}` | `INTENSITY_MINUTES`, `FLOORS_CLIMBED`, `HYDRATION`, `WEIGHT_GRAMS`; path uses `floors-climbed` style except `WEIGHT_GRAMS`. | yes (`FLOORS_CLIMBED`) |
+| `get_effective_goal(goal_type, cdate=None)` | `GET /goal-service/goal/user/effective/{goal-type}/{date}` | One daily goal in effect, `{"goalType", "goalValue"}`; same path form as `set_daily_goal` (the upper-case form gets 400 "Invalid UsergoalType"). | yes (`FLOORS_CLIMBED`) |
+| `get_user_goal(goal_type, tracking_period="DAILY")` | `GET /goal-service/goal/user/{userGoalType}/{trackingPeriodType}` | One user goal (`userGoalPk`, `goalValue`, `startDate`); `{}` when there is none. Periods `DAILY`, `SEVEN_DAYS`. | yes (`STEPS`, `WEIGHT_GRAMS`) |
+| `delete_weight_goal()` | `DELETE /goal-service/goal/user/{userGoalPk}` | What the weight page's delete sends. Reads the goal first and refuses when there is none. | yes |
+| `create_goal(name, goal_type, target, period, start_date=None, activity_type="all")` | `POST /goal-service/goal/goal` | The web app's "Create a New Goal" body. `goal_type`: `duration_accumulation` (seconds), `distance_accumulation` (meters), `energy_accumulation` (kcal), `count_accumulation` (activities); only that target field is set. `period`: `seven_days`, `thirty_days`, `one_month` (must start on the 1st), `annual`. Name up to 49 characters. A later start makes a future goal. | yes |
+| `update_goal(goal_id, name=None, goal_type=None, target=None, period=None, start_date=None, activity_type=None)` | `PUT /goal-service/goal/goal/{id}` | The stored goal with the given fields replaced, plus `id`; answers 204. Changing `goal_type` needs `target`. | yes |
+| `delete_goal(goal_id)` | `DELETE /goal-service/goal/goal/{id}` | Checks the goal is one of the account's active, future or past goals first; answers 204. | yes |
 | `get_badge_attributes()` | `GET /badge-service/badge/attributes` | Types, categories, difficulties. | yes |
 | `get_badge_detail(badge_id)` | `GET /badge-service/badge/detail/v3/{badgeId}` | | yes |
 | `get_latest_earned_badges(limit=5)` | `GET /badge-service/badge/earned/latest/{displayName}?limit` | | yes |
@@ -311,13 +318,32 @@ feature get a 404.
 | `get_activity_event_types()` | `GET /activity-service/activity/eventTypes` | | yes |
 | `get_activity_segments(activity_id)` | `GET /segment-service/segment/list/{activityId}` | | yes (empty) |
 
+## Multi-day activities (`multidayactivity-service`, `fitnessstats-service`)
+
+A multi-day activity groups the activities of a trip or expedition over several days. Ids are the `multiDayActivityUUID.uuid` strings. The paths are the ones the web app's multi-day activity pages read.
+
+| Method | Endpoint | Notes | Live |
+|---|---|---|---|
+| `get_multi_day_activities(start=0, limit=20)` | `GET /multidayactivity-service/multi-day-activity/list?start&limit` | `[]` when there are none (Garmin answers 204). | yes |
+| `get_multi_day_activity(multi_day_activity_id)` | `GET /multidayactivity-service/multi-day-activity/{uuid}` | `name`, `summary`, `startDate`, `endDate`, `activityIds`, `courseIds`, `accessControlRule`. | yes |
+| `get_multi_day_activity_activities(multi_day_activity_id)` | `GET /activitylist-service/activities/multi-day-activity/{uuid}/{displayName}?start&limit=100&sortOrder=asc` | The timeline; rows as in `get_activities()`. Every page is read. | yes |
+| `get_multi_day_activity_map(multi_day_activity_id)` | `GET /multidayactivity-service/multi-day-activity/{uuid}/activities/mapdetails?start&limit` | `encodedSamples` (encoded polyline) per activity with a track. Every page is read. | yes |
+| `get_multi_day_activity_elevation(multi_day_activity_id)` | `GET /multidayactivity-service/multi-day-activity/{uuid}/activities/elevation` | Combined profile; `activities[].startDurationOffsetSecond`. | yes |
+| `get_multi_day_activity_notes(multi_day_activity_id, start=None, end=None)` | `GET /multidayactivity-service/multi-day-activity/{uuid}/daily-notes?startDate&endDate` | `[{date, note}]`. | yes |
+| `get_multi_day_activity_for_activity(activity_id)` | `GET /multidayactivity-service/multi-day-activity/activity/{activityId}/{displayName}` | The trip an activity belongs to, as a list; `[]` when none. | yes |
+| `get_multi_day_activity_totals(multi_day_activity_id, metrics=None)` | `GET /fitnessstats-service/activity/multi-day-activity/{uuid}/lifetime-stats/{displayName}?groupByParentActivityType=false&metric=...` | `stats.all.<metric>` with `count`, `min`, `max`, `avg`, `sum`. Durations in milliseconds, distance and elevation in centimeters. Default metrics: distance, duration, elevationGain. | yes |
+| `get_multi_day_activity_daily_stats(multi_day_activity_id, metrics=None)` | `GET /fitnessstats-service/activity/multi-day-activity/{uuid}/stats/{displayName}?groupByParentActivityType=true&aggregation=daily&metric=...` | Per day, split by parent activity type. | yes |
+| `get_multi_day_activity_lifetime_stats(metrics=None)` | `GET /fitnessstats-service/activity/multi-day-activity/lifetime-stats?metric=...` and `GET /multidayactivity-service/multi-day-activity/lifetime-stats` | Totals over all trips, plus `count` (trips) and `days`. | yes |
+
+Creating, editing and deleting multi-day activities (`POST`, `PUT`, `DELETE /multidayactivity-service/multi-day-activity[/{uuid}]`) and setting daily notes (`PATCH .../{uuid}/daily-notes`) are not implemented yet; all four worked when sent directly on a test account. Photos and LiveTrack sessions of a trip are not implemented.
+
 ## Gear (`gear-service` v2)
 
 | Method | Request | Notes | Verified |
 |---|---|---|---|
-| `get_gear_list(start=0, limit=20, gear_statuses=None, gear_type=None, sort_order=None)` | `GET /gear-service/gear/v2/list?start&limit[&gearStatuses&gearType&sortOrder]` | Dashed uuids; `get_gear` returns legacy undashed uuids that v2 does not accept. | yes |
+| `get_gear_list(start=0, limit=20, gear_statuses=None, gear_type=None, sort_order=None)` | `GET /gear-service/gear/v2/list?start&limit[&gearStatuses&gearType&sortOrder]` | Dashed uuids; `get_gear` returns legacy undashed uuids. v2 only finds gear by the dashed, lower-case form, so the methods below convert either form to it. | yes |
 | `get_gear_details(gear_uuid)` | `GET /gear-service/gear/v2/{uuid}` | | yes |
-| `set_gear_status(gear_uuid, status)` | `PUT /gear-service/gear/v2/{uuid}/status/{ACTIVE\|RETIRED}` | | no |
+| `set_gear_status(gear_uuid, status)` | `PUT /gear-service/gear/v2/{uuid}/status/{ACTIVE\|RETIRED}` | | yes |
 | `update_gear(gear_uuid, *, name, brand, model, gear_type, first_use_date, usage_type, max_usage_distance_km, max_usage_duration_min, notes, activity_type_keys)` | `PUT /gear-service/gear/v2/{uuid}` with the complete gear object | Garmin rejects partial bodies (400); the object from `get_gear_details` is sent back with the changed fields. `notes` persists — the legacy `get_gear()` record simply never includes it. | yes |
 | `delete_gear(gear_uuid)` | `DELETE /gear-service/gear/v2/{uuid}` | Gone from `get_gear_details` (404) and `get_gear_list` afterwards. | yes |
 | `get_gear_types()` | `GET /gear-service/gear/types` | | yes |
@@ -366,11 +392,17 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 | Method | Request | Notes | Verified |
 |---|---|---|---|
 | `get_workouts(start, limit, *, my_workouts_only, shared_workouts_only, include_atp, order_by, order_seq, sport_type_keys)` | `GET /workout-service/workouts?start&limit[&myWorkoutsOnly&sharedWorkoutsOnly&includeAtp&orderBy&orderSeq&sportTypeKey…]` | Existing method; the filters are new, optional keywords. | yes |
-| `get_scheduled_workouts_by_period(start, end)` | `GET /workout-service/schedule/workoutScheduleByPeriod?startDate&endDate` | Includes adaptive-plan sessions; the proper source for "next workout". | yes (empty) |
+| `get_scheduled_workouts_by_period(start, end)` | `GET /workout-service/schedule/workoutScheduleByPeriod?startDate&endDate` | Does not return adaptive-plan sessions in observed use; returns workouts exposed by this schedule endpoint. | yes |
 | `get_workout_count(include_atp=False)` | `GET /workout-service/workouts/count?includeAtp` | | yes |
 | `get_workout_sport_types()` | `GET /workout-service/workouts/sport-types` | | yes |
 | `get_workout_types()` | `GET /workout-service/workout/types` | Source of the ids in `garminconnect.workout`. | yes |
 | `get_strength_benchmarks()` | `GET /workout-service/benchmarks` | | yes |
+| `get_workout_sports()` | `GET /workout-service/workout/types/sport` | The sports a workout can be created for (`sportTypeId`, `sportTypeKey`, `displayOrder`), as the web app's sport picker reads them. | yes |
+| `get_workout_sport_type_counts()` | `GET /workout-service/workouts/sport-types/count` | `workoutSportTypes` (`sportType`, `totalCount`) and `totalWorkoutCount`. | yes |
+| `get_workout_schedule_summary(start=None, end=None)` | `GET /workout-service/schedule/summary?startDate&endDate` | From the Garmin Connect app: `scheduleWorkoutCount`, `scheduleStartDate`, `scheduleEndDate`. Without dates, counts from today with no end. | yes |
+| `get_workout_schedule_export(start=None, end=None)` | `GET /workout-service/schedule/export/JSON?startDate[&endDate]` | The web app's schedule export: each scheduled workout with its full steps. Without `end`, about five weeks from `start`. | yes |
+| `set_strength_benchmark(benchmark_key, one_rep_max, max_weight=None, reps=1, unit=None)` | `POST /workout-service/benchmarks`, or `PUT /workout-service/benchmarks/{id}` for a saved one | The web app's benchmark dialog body: `benchmarkKey`, `benchmarkCategoryKey`, `maxWeight`, `reps`, `oneRepMax`, `weightUnit: {"unitKey": "kilogram"\|"pound"}`, `linkedBenchmarkExercises`. Weights in kg or lb, 0.1-453.5 kg / 0.1-999.9 lb; `unit` defaults to the saved benchmark's unit, else the account's unit system. `max_weight` cannot exceed `one_rep_max`, and `reps` above 1 needs `max_weight`. Saved benchmarks show up in `get_strength_benchmarks()` with an `id`. | yes |
+| `delete_strength_benchmark(benchmark_key)` | `DELETE /workout-service/benchmarks/{id}` | Refuses an exercise with no saved benchmark. | yes |
 | `copy_workout(workout_id, name)` | `POST /workout-service/workout/copy/{workoutId}` (text/plain name) | Returns the new workout with its `workoutId`. | yes |
 | `reschedule_workout(scheduled_workout_id, cdate)` | `PUT /workout-service/schedule/{scheduleId}` | Existing entry + `calendarDate`. | yes |
 | `send_scheduled_workouts_to_devices()` | `PUT /workout-service/schedule/sendtodevices` | | no |
@@ -412,6 +444,14 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 | `convert_activity_to_course(activity_id)` | `GET /course-service/course/convert/activity/{activityId}` | Returns an unsaved course object for `create_course`. | yes |
 | `get_course_favorites()` / `set_course_favorite(course_id, favorite=True)` | `GET`/`POST /course-service/course/favorites`, `DELETE …/favorites/course/{courseId}` | | yes (empty) / no |
 | `get_pace_bands()` | `GET /course-service/pacebands` | PacePro bands. | yes (empty) |
+| `get_pace_band_summaries(course_id)` | `GET /course-service/pacebands/summaries?courseId=` | PacePro bands made for one course. | yes (empty) |
+| `get_power_guides(course_id=None)` | `GET /v1/powerguidances/summaries[?courseId=]` | PowerGuide summaries, as the web app requests them (no `course-service` prefix). | yes (empty) |
+| `get_course_metadata(course_id)` | `GET /course-service/course/metadata/{courseId}` | `courseId`, `userProfileId`, `name`, `description`, `activityType`, `privacyRule`, `distanceInMeters`. | yes |
+| `get_course_lines(course_id)` | `GET /course-service/course/{courseId}/lines` | Line segments with `distanceInMeters`, `bearing` and `points`. | yes |
+| `get_course_climbs(course_id)` | `GET /course-service/course/climbs/onroute/{courseId}` | | yes (empty) |
+| `get_course_onroute_features(course_id, climbs=True, hazards=True, unpaved_sections=True, high_traffic_sections=True)` | `GET /course-service/course/{courseId}/onroute-features?fetchClimbs=&fetchHazards=&fetchUnpavedSections=&fetchHighTrafficSections=` | Only requested kinds come back, and a kind may be missing (a running course got only `hazards`). Hazards are reported by other riders (`type`, `lat`/`lon`, `distanceIntoCourse`, `confirmCount`). | yes |
+| `get_course_demands(course_id)` | `GET /course-service/course/{courseId}/demands` | `anaerobicCapacity`, `aerobicCapacity`, `aerobicEndurance` (0-100) and `feedbackPhraseKey`. Cycling courses only; Garmin answers 400 for other sports. | yes |
+| `search_courses(north, south, east, west, size=20, start=0, course_types=None, min_distance=None, max_distance=None, min_ascent=None, max_ascent=None, name=None)` | `GET /course-service/course/search?north=&south=&east=&west=&size=[&start=][&courseType=…][&minDistance=&maxDistance=][&minAscent=&maxAscent=][&courseNameFilter=]` | `{"courseSummaryDTOs", "totalSearchHits"}`, including other people's public courses. `courseType` is repeated and upper-case. Distances and ascents are given in meters and sent in centimeters, as the web app does. | yes |
 
 ## PDF reports (`reportexport-service`)
 
@@ -427,7 +467,7 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 |---|---|
 | `get_menstrual_data_for_date(fordate, today_date=None)` | Now sends `todayDate` (defaults to today in the user's timezone) like the web app always does. |
 | `request_reload(cdate, device_id=None)` | Optional device id appended to the path. |
-| `get_next_scheduled_workout()` | Docstring corrected: adaptive-plan sessions are available via `get_scheduled_workouts_by_period`. |
+| `get_next_scheduled_workout()` | Docstring clarified: checks the calendar service for upcoming workouts; for adaptive/Coach plans, use `get_scheduled_workouts` together with `get_adaptive_training_plan_by_id`. |
 | `today()`, `now()`, `get_user_timezone()` | New helpers; every default date/timestamp the library fills in now uses the profile timezone. |
 | All API calls | HTTP 412 Precondition Failed with a reason code raises `GarminConnectConsentRequiredError`, a subclass of `GarminConnectConnectionError`; a 412 without one stays a `GarminConnectConnectionError`. Garmin returns 412 when the account has not granted upload consent; its `reason_code` is the body's `reasonCode` (for file uploads, `detailedImportResult.failures[].messages[].code`), 1 when the owner declined and 2 when they never answered. Verified with `create_manual_activity()` on every account tested, and code 1 with `upload_activity()` on an account that declined; fixed by `grant_upload_consent()`. |
 

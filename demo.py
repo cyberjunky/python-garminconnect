@@ -20,6 +20,7 @@ import datetime
 import html
 import json
 import logging
+import math
 import os
 import re
 import sys
@@ -849,6 +850,27 @@ menu_categories = {
                 "desc": "Show or hide a personal record type (interactive)",
                 "key": "set_personal_record_type_visible",
             },
+            "w": {
+                "desc": "One effective daily goal (interactive)",
+                "key": "get_effective_goal",
+            },
+            "x": {"desc": "One user goal (interactive)", "key": "get_user_goal"},
+            "y": {
+                "desc": "Create an activity goal (interactive)",
+                "key": "create_goal",
+            },
+            "z": {
+                "desc": "Edit an activity goal (interactive)",
+                "key": "update_goal",
+            },
+            "A": {
+                "desc": "Delete an activity goal (interactive)",
+                "key": "delete_goal",
+            },
+            "B": {
+                "desc": "Delete the weight goal (interactive)",
+                "key": "delete_weight_goal",
+            },
         },
     },
     "8": {
@@ -1079,7 +1101,7 @@ menu_categories = {
                 "key": "upload_timed_strength_workout",
             },
             "a": {
-                "desc": "Scheduled workouts, next 60 days (incl. adaptive plans)",
+                "desc": "Scheduled workouts, next 60 days",
                 "key": "get_scheduled_workouts_by_period",
             },
             "b": {"desc": "Workout counts per sport", "key": "get_workout_count"},
@@ -1105,6 +1127,30 @@ menu_categories = {
             "m": {
                 "desc": "Add a calendar note for today (interactive)",
                 "key": "calendar_note",
+            },
+            "n": {
+                "desc": "Sports a workout can be made for",
+                "key": "get_workout_sports",
+            },
+            "o": {
+                "desc": "Workout counts per sport type",
+                "key": "get_workout_sport_type_counts",
+            },
+            "p": {
+                "desc": "Scheduled-workout summary, next 60 days",
+                "key": "get_workout_schedule_summary",
+            },
+            "r": {
+                "desc": "Export scheduled workouts from '{today}'",
+                "key": "get_workout_schedule_export",
+            },
+            "s": {
+                "desc": "Set a strength benchmark / one-rep max (interactive)",
+                "key": "set_strength_benchmark",
+            },
+            "t": {
+                "desc": "Delete a strength benchmark (interactive)",
+                "key": "delete_strength_benchmark",
             },
         },
     },
@@ -1199,6 +1245,72 @@ menu_categories = {
                 "desc": "Activity type for FIT sport 1, sub-sport 0",
                 "key": "get_activity_type_for_fit_sport",
             },
+            "j": {"desc": "Multi-day activities", "key": "get_multi_day_activities"},
+            "k": {
+                "desc": "One multi-day activity (interactive)",
+                "key": "get_multi_day_activity",
+            },
+            "l": {
+                "desc": "Activities of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_activities",
+            },
+            "m": {
+                "desc": "Map tracks of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_map",
+            },
+            "n": {
+                "desc": "Elevation of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_elevation",
+            },
+            "o": {
+                "desc": "Daily notes of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_notes",
+            },
+            "p": {
+                "desc": "Totals of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_totals",
+            },
+            "r": {
+                "desc": "Daily stats of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_daily_stats",
+            },
+            "s": {
+                "desc": "Multi-day activity of latest activity",
+                "key": "get_multi_day_activity_for_activity",
+            },
+            "t": {
+                "desc": "Lifetime multi-day activity stats",
+                "key": "get_multi_day_activity_lifetime_stats",
+            },
+            "u": {
+                "desc": "Name, sport and distance of a course (interactive)",
+                "key": "get_course_metadata",
+            },
+            "v": {
+                "desc": "Track of a course as line segments (interactive)",
+                "key": "get_course_lines",
+            },
+            "w": {
+                "desc": "Climbs along a course (interactive)",
+                "key": "get_course_climbs",
+            },
+            "x": {
+                "desc": "Climbs, hazards and road sections along a course (interactive)",
+                "key": "get_course_onroute_features",
+            },
+            "y": {
+                "desc": "Energy demands of a cycling course (interactive)",
+                "key": "get_course_demands",
+            },
+            "z": {
+                "desc": "Search courses around a point (interactive)",
+                "key": "search_courses",
+            },
+            "A": {
+                "desc": "Pace bands made for a course (interactive)",
+                "key": "get_pace_band_summaries",
+            },
+            "B": {"desc": "PowerGuide summaries", "key": "get_power_guides"},
         },
     },
     "f": {
@@ -1402,6 +1514,10 @@ menu_categories = {
             "H": {
                 "desc": "Delete a recipe (interactive)",
                 "key": "delete_recipe",
+            },
+            "I": {
+                "desc": "Change an other-nutrient goal (interactive)",
+                "key": "update_nutrient_goals",
             },
         },
     },
@@ -5972,6 +6088,196 @@ def _pick(items: list, label: str, show) -> Any | None:
     return items[int(choice) - 1]
 
 
+def _describe_benchmark(b: dict) -> str:
+    """One line for a strength benchmark exercise, with its saved values."""
+    if not b.get("id"):
+        return f"{b.get('benchmarkKey')} (not set)"
+    unit = (b.get("weightUnit") or {}).get("unitKey")
+    one_rep_max = round(b.get("oneRepMax") or 0, 1)
+    max_weight = round(b.get("maxWeight") or 0, 1)
+    return (
+        f"{b.get('benchmarkKey')}: 1RM {one_rep_max} {unit} "
+        f"({max_weight} x {b.get('reps')})"
+    )
+
+
+def set_strength_benchmark_entry(api: Garmin) -> None:
+    """Save the one-rep max of a benchmark exercise after a y/N confirmation."""
+    try:
+        benchmark = _pick(
+            api.get_strength_benchmarks(), "benchmark exercise", _describe_benchmark
+        )
+        if not benchmark:
+            return
+        saved_unit = (benchmark.get("weightUnit") or {}).get("unitKey")
+        default_unit = saved_unit or (
+            "pound" if str(api.unit_system or "").startswith("statute") else "kilogram"
+        )
+        unit = (
+            input(f"Unit, kilogram or pound [{default_unit}]: ").strip() or default_unit
+        )
+        one_rep_max = input(f"One-rep max in {unit}s (Enter to cancel): ").strip()
+        if not one_rep_max:
+            print("Cancelled")
+            return
+        max_weight_text = input(
+            f"Heaviest weight lifted in {unit}s (Enter: the one-rep max): "
+        ).strip()
+        reps_text = (
+            input("Reps done with that weight [1]: ").strip() if max_weight_text else ""
+        )
+        one_rep_max_value = float(one_rep_max)
+        max_weight = float(max_weight_text) if max_weight_text else None
+        reps = int(reps_text) if reps_text else 1
+        key = benchmark["benchmarkKey"]
+        lifted = f", {reps} x {max_weight} {unit}s" if max_weight is not None else ""
+        if not _confirm(f"Set {key} one-rep max to {one_rep_max} {unit}s{lifted}?"):
+            return
+        call_and_display(
+            api.set_strength_benchmark,
+            key,
+            one_rep_max_value,
+            max_weight=max_weight,
+            reps=reps,
+            unit=unit,
+            method_name="set_strength_benchmark",
+            api_call_desc=(
+                f"api.set_strength_benchmark('{key}', {one_rep_max_value}, "
+                f"max_weight={max_weight}, reps={reps}, unit='{unit}')"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error setting strength benchmark: {e}")
+
+
+def delete_strength_benchmark_entry(api: Garmin) -> None:
+    """Delete a saved strength benchmark after a y/N confirmation."""
+    try:
+        saved = [b for b in api.get_strength_benchmarks() if b.get("id")]
+        benchmark = _pick(saved, "saved benchmark", _describe_benchmark)
+        if not benchmark:
+            return
+        key = benchmark["benchmarkKey"]
+        if not _confirm(f"Delete the {key} benchmark?"):
+            return
+        call_and_display(
+            api.delete_strength_benchmark,
+            key,
+            method_name="delete_strength_benchmark",
+            api_call_desc=f"api.delete_strength_benchmark('{key}')",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting strength benchmark: {e}")
+
+
+def _multi_day_entry(api: Garmin, method: str) -> None:
+    """Pick one of the account's multi-day activities and call a read on it."""
+    try:
+        trip = _pick(
+            api.get_multi_day_activities(limit=100),
+            "multi-day activity",
+            lambda t: f"{t.get('name')} ({t.get('startDate')} to {t.get('endDate')})",
+        )
+        if not trip:
+            return
+        uuid = (trip.get("multiDayActivityUUID") or {}).get("uuid")
+        call_and_display(
+            getattr(api, method),
+            uuid,
+            method_name=method,
+            api_call_desc=f"api.{method}('{uuid}')",
+        )
+    except Exception as e:
+        print(f"❌ Error reading multi-day activity: {e}")
+
+
+def _course_entry(api: Garmin, method: str):
+    """Build a menu action that picks one of the user's courses and calls ``method``."""
+
+    def run() -> None:
+        try:
+            course = _pick(
+                api.get_courses() or [],
+                "course",
+                lambda c: (
+                    f"{c.get('courseName')} ({(c.get('activityType') or {}).get('typeKey')}, "
+                    f"{(c.get('distanceInMeters') or 0) / 1000:.1f} km)"
+                ),
+            )
+        except Exception as e:
+            print(f"❌ Could not read your courses: {e}")
+            return
+        if not course:
+            return
+        course_id = course["courseId"]
+        call_and_display(
+            getattr(api, method),
+            course_id,
+            method_name=method,
+            api_call_desc=f"api.{method}({course_id})",
+        )
+
+    return run
+
+
+def search_courses_entry(api: Garmin) -> None:
+    """Search courses in a square area around a point."""
+    try:
+        lat = float(input("Latitude of the center (e.g. 52.37): ").strip())
+        lon = float(input("Longitude of the center (e.g. 4.89): ").strip())
+        half = float(input("Half-width of the area in km [5]: ").strip() or "5")
+    except ValueError:
+        print("❌ Enter numbers")
+        return
+    if not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        print("❌ Latitude must be -90 to 90 and longitude -180 to 180")
+        return
+    if not half > 0:
+        print("❌ The half-width must be positive")
+        return
+    dlat = half / 111.32
+    dlon = half / (111.32 * max(math.cos(math.radians(lat)), 0.01))
+    north, south = min(lat + dlat, 90.0), max(lat - dlat, -90.0)
+    west, east = lon - dlon, lon + dlon
+    # An area across the 180th meridian is searched as two boxes, one on
+    # each side, so no part of it is cut off; one that reaches a pole
+    # covers every longitude.
+    if dlon >= 180 or north >= 90 or south <= -90:
+        spans = [(-180.0, 180.0)]
+    elif east > 180:
+        spans = [(west, 180.0), (-180.0, east - 360)]
+    elif west < -180:
+        spans = [(west + 360, 180.0), (-180.0, east)]
+    else:
+        spans = [(west, east)]
+    calls = []
+    for west, east in spans:
+        bounds = {"north": north, "south": south, "east": east, "west": west}
+        shown = ", ".join(f"{k}={v:.4f}" for k, v in bounds.items())
+        calls.append((bounds, f"api.search_courses({shown}, limit=20)"))
+    if len(calls) == 1:
+        bounds, desc = calls[0]
+        call_and_display(
+            api.search_courses,
+            **bounds,
+            limit=20,
+            method_name="search_courses",
+            api_call_desc=desc,
+        )
+        return
+    # Show and export both halves together, so neither replaces the other.
+    responses = []
+    for bounds, desc in calls:
+        try:
+            responses.append((desc, api.search_courses(**bounds, limit=20)))
+        except Exception as e:
+            responses.append((desc, f"Error: {e}"))
+    call_and_display(
+        group_name="Course search across the 180th meridian",
+        api_responses=responses,
+    )
+
+
 def update_gear_notes_data(api: Garmin) -> None:
     """Edit the notes of a piece of gear (gear-service v2)."""
     try:
@@ -6350,6 +6656,37 @@ def update_nutrition_settings_data(api: Garmin) -> None:
         )
     except Exception as e:
         print(f"❌ Error updating nutrition settings: {e}")
+
+
+def update_nutrient_goals_data(api: Garmin) -> None:
+    """Change one other-nutrient goal (fiber, added sugar, ...) from today on."""
+    cdate = _today()
+    try:
+        current = api.get_nutrition_daily_settings(cdate) or {}
+        block = current.get("micronutrientsSettings") or {}
+        for entry in block.get("micronutrients") or []:
+            goal = entry.get("goalValue")
+            shown = "shown" if entry.get("enabled") else "hidden"
+            print(f"  {entry.get('key')}: {goal} {entry.get('unit')} ({shown})")
+        key = input("Nutrient to change (key, blank to cancel): ").strip()
+        goal = input(f"New daily goal for {key}: ").strip()
+        if not key or not goal.replace(".", "", 1).isdecimal():
+            print("Cancelled")
+            return
+        print("ℹ️ Garmin keeps this as a new version from today; it cannot be deleted")
+        if input("Save it? (y/N): ").strip().lower() != "y":
+            print("Cancelled")
+            return
+        goals = {key: float(goal)}
+        call_and_display(
+            api.update_nutrient_goals,
+            cdate,
+            goals,
+            method_name="update_nutrient_goals",
+            api_call_desc=f"api.update_nutrient_goals({cdate!r}, {goals!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error updating nutrient goals: {e}")
 
 
 def _pick_custom_food(api: Garmin) -> dict | None:
@@ -6952,6 +7289,166 @@ def set_daily_goal_data(api: Garmin) -> None:
         )
     except Exception as e:
         print(f"❌ Error setting goal: {e}")
+
+
+# Activity goal types, with the unit the demo asks in and the factor to
+# Garmin's unit (seconds, meters, kilocalories, activities).
+_GOAL_TYPES = {
+    "duration_accumulation": ("hours", 3600),
+    "distance_accumulation": ("km", 1000),
+    "energy_accumulation": ("kcal", 1),
+    "count_accumulation": ("activities", 1),
+}
+_GOAL_PERIODS = ["seven_days", "thirty_days", "one_month", "annual"]
+
+
+def _describe_goal(goal: dict) -> str:
+    """One line for an activity goal: name, type, target, period and dates."""
+    return (
+        f"{goal.get('name')} [{goal.get('type')}, {goal.get('activityType')}, "
+        f"{goal.get('period')}] {goal.get('startDate')} to {goal.get('endDate')} "
+        f"(id {goal.get('id')})"
+    )
+
+
+def _goal_target(goal_type: str) -> float | None:
+    """Ask for a target in the demo's unit and return it in Garmin's unit."""
+    unit, factor = _GOAL_TYPES[goal_type]
+    value = input(f"Target in {unit}: ").strip()
+    if not value:
+        return None
+    return float(value) * factor
+
+
+def _pick_goal(api: Garmin) -> dict | None:
+    """Pick one of the active or future activity goals."""
+    goals = api.get_goals("active") + api.get_goals("future")
+    return _pick(goals, "goal", _describe_goal)
+
+
+def get_effective_goal_entry(api: Garmin) -> None:
+    """Show one daily goal in effect on a day."""
+    goal_type = input("Goal type [FLOORS_CLIMBED]: ").strip() or "FLOORS_CLIMBED"
+    cdate = input(f"Day (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+    call_and_display(
+        api.get_effective_goal,
+        goal_type,
+        cdate,
+        method_name="get_effective_goal",
+        api_call_desc=f"api.get_effective_goal('{goal_type}', '{cdate}')",
+    )
+
+
+def get_user_goal_entry(api: Garmin) -> None:
+    """Show the current user goal of one type."""
+    goal_type = input("Goal type [STEPS]: ").strip() or "STEPS"
+    period = input("Period, DAILY or SEVEN_DAYS [DAILY]: ").strip() or "DAILY"
+    call_and_display(
+        api.get_user_goal,
+        goal_type,
+        period,
+        method_name="get_user_goal",
+        api_call_desc=f"api.get_user_goal('{goal_type}', '{period}')",
+    )
+
+
+def create_goal_entry(api: Garmin) -> None:
+    """Create an activity goal after a y/N confirmation."""
+    try:
+        name = input("Goal name: ").strip()
+        if not name:
+            print("Cancelled")
+            return
+        goal_type = _pick(list(_GOAL_TYPES), "goal type", str)
+        if not goal_type:
+            return
+        target = _goal_target(goal_type)
+        if target is None:
+            print("Cancelled")
+            return
+        period = _pick(_GOAL_PERIODS, "period", str)
+        if not period:
+            return
+        start = input(f"Start date (YYYY-MM-DD) [{_today()}]: ").strip() or _today()
+        activity = input("Activity typeKey, e.g. running [all]: ").strip() or "all"
+        args = (name, goal_type, target, period, start, activity)
+        if not _confirm(f"Create goal {args}?"):
+            return
+        call_and_display(
+            api.create_goal,
+            *args,
+            method_name="create_goal",
+            api_call_desc=f"api.create_goal{args}",
+        )
+    except Exception as e:
+        print(f"❌ Error creating goal: {e}")
+
+
+def update_goal_entry(api: Garmin) -> None:
+    """Rename an activity goal or change its target after a y/N confirmation."""
+    try:
+        goal = _pick_goal(api)
+        if not goal:
+            return
+        name = input(f"New name [{goal.get('name')}]: ").strip() or None
+        target = _goal_target(goal["type"])
+        if name is None and target is None:
+            print("Nothing to change")
+            return
+        if not _confirm(f"Update goal {goal['id']}: name={name}, target={target}?"):
+            return
+        # The target was entered in the unit of the type shown, so send that
+        # type with it in case the goal changed elsewhere meanwhile.
+        goal_type = goal["type"] if target is not None else None
+        call_and_display(
+            api.update_goal,
+            goal["id"],
+            name=name,
+            goal_type=goal_type,
+            target=target,
+            method_name="update_goal",
+            api_call_desc=(
+                f"api.update_goal({goal['id']}, name={name!r}, "
+                f"goal_type={goal_type!r}, target={target})"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error updating goal: {e}")
+
+
+def delete_goal_entry(api: Garmin) -> None:
+    """Delete an activity goal after a y/N confirmation."""
+    try:
+        goal = _pick_goal(api)
+        if not goal or not _confirm(f"Delete goal '{goal.get('name')}'?"):
+            return
+        call_and_display(
+            api.delete_goal,
+            goal["id"],
+            method_name="delete_goal",
+            api_call_desc=f"api.delete_goal({goal['id']})",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting goal: {e}")
+
+
+def delete_weight_goal_entry(api: Garmin) -> None:
+    """Delete the weight goal after a y/N confirmation."""
+    try:
+        goal = api.get_user_goal("WEIGHT_GRAMS")
+        if not goal:
+            print("❌ No weight goal set")
+            return
+        print(f"Weight goal: {goal.get('goalValue')} g since {goal.get('startDate')}")
+        if not _confirm("Delete the weight goal?"):
+            return
+        call_and_display(
+            api.delete_weight_goal,
+            method_name="delete_weight_goal",
+            api_call_desc="api.delete_weight_goal()",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting weight goal: {e}")
 
 
 def set_sleep_note_entry(api: Garmin) -> None:
@@ -8071,6 +8568,12 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "delete_gear": lambda: delete_gear_data(api),
             "set_steps_goal": lambda: set_steps_goal_data(api),
             "set_daily_goal": lambda: set_daily_goal_data(api),
+            "get_effective_goal": lambda: get_effective_goal_entry(api),
+            "get_user_goal": lambda: get_user_goal_entry(api),
+            "create_goal": lambda: create_goal_entry(api),
+            "update_goal": lambda: update_goal_entry(api),
+            "delete_goal": lambda: delete_goal_entry(api),
+            "delete_weight_goal": lambda: delete_weight_goal_entry(api),
             "set_sleep_window": lambda: set_sleep_window_data(api),
             "set_sleep_note": lambda: set_sleep_note_entry(api),
             "delete_sleep_note": lambda: delete_sleep_note_entry(api),
@@ -8254,9 +8757,51 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 lambda: (_today(), (config.today + timedelta(days=60)).isoformat()),
             ),
             "get_workout_count": _web(api, "get_workout_count"),
+            "get_multi_day_activities": _web(api, "get_multi_day_activities"),
+            "get_multi_day_activity": lambda: _multi_day_entry(
+                api, "get_multi_day_activity"
+            ),
+            "get_multi_day_activity_activities": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_activities"
+            ),
+            "get_multi_day_activity_map": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_map"
+            ),
+            "get_multi_day_activity_elevation": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_elevation"
+            ),
+            "get_multi_day_activity_notes": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_notes"
+            ),
+            "get_multi_day_activity_totals": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_totals"
+            ),
+            "get_multi_day_activity_daily_stats": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_daily_stats"
+            ),
+            "get_multi_day_activity_for_activity": _web(
+                api,
+                "get_multi_day_activity_for_activity",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_multi_day_activity_lifetime_stats": _web(
+                api, "get_multi_day_activity_lifetime_stats"
+            ),
             "get_workout_sport_types": _web(api, "get_workout_sport_types"),
             "get_workout_types": _web(api, "get_workout_types"),
             "get_strength_benchmarks": _web(api, "get_strength_benchmarks"),
+            "get_workout_sports": _web(api, "get_workout_sports"),
+            "get_workout_sport_type_counts": _web(api, "get_workout_sport_type_counts"),
+            "get_workout_schedule_summary": _web(
+                api,
+                "get_workout_schedule_summary",
+                lambda: (_today(), (config.today + timedelta(days=60)).isoformat()),
+            ),
+            "get_workout_schedule_export": _web(
+                api, "get_workout_schedule_export", lambda: (_today(),)
+            ),
+            "set_strength_benchmark": lambda: set_strength_benchmark_entry(api),
+            "delete_strength_benchmark": lambda: delete_strength_benchmark_entry(api),
             "get_active_training_plans": _web(api, "get_active_training_plans"),
             "search_training_plans": _web(
                 api, "search_training_plans", lambda: (1, 10)
@@ -8275,6 +8820,16 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "get_courses": _web(api, "get_courses"),
             "get_course_favorites": _web(api, "get_course_favorites"),
             "get_pace_bands": _web(api, "get_pace_bands"),
+            "get_course_metadata": _course_entry(api, "get_course_metadata"),
+            "get_course_lines": _course_entry(api, "get_course_lines"),
+            "get_course_climbs": _course_entry(api, "get_course_climbs"),
+            "get_course_onroute_features": _course_entry(
+                api, "get_course_onroute_features"
+            ),
+            "get_course_demands": _course_entry(api, "get_course_demands"),
+            "search_courses": lambda: search_courses_entry(api),
+            "get_pace_band_summaries": _course_entry(api, "get_pace_band_summaries"),
+            "get_power_guides": _web(api, "get_power_guides"),
             "convert_activity_to_course": _web(
                 api, "convert_activity_to_course", lambda: (_latest_activity_id(api),)
             ),
@@ -8415,6 +8970,7 @@ def execute_api_call(api: Garmin, key: str) -> None:
             "recognize_food_image": lambda: recognize_food_image_data(api),
             "update_nutrition_meals": lambda: update_nutrition_meals_data(api),
             "update_nutrition_settings": lambda: update_nutrition_settings_data(api),
+            "update_nutrient_goals": lambda: update_nutrient_goals_data(api),
             "calculate_nutrition_goals": _web(
                 api,
                 "calculate_nutrition_goals",
