@@ -109,6 +109,24 @@ def test_search_activities_lowercases_bools_and_validates_dates(api):
         g.search_activities(**{"bad key": 1})
 
 
+@pytest.mark.parametrize("aggregation", ["daily", "weekly"])
+def test_heat_altitude_acclimation_range_url(api, aggregation):
+    g, rec = api
+    g.get_heat_altitude_acclimation_range("2026-09-01", "2026-10-16", aggregation)
+    assert _last(rec)[1] == (
+        "/metrics-service/metrics/heataltitudeacclimation/"
+        f"{aggregation}/2026-09-01/2026-10-16"
+    )
+
+
+def test_heat_altitude_acclimation_range_rejects_monthly(api):
+    # Garmin answers 404 for monthly, unlike for the max metrics.
+    g, rec = api
+    with pytest.raises(ValueError, match="'daily' or 'weekly'"):
+        g.get_heat_altitude_acclimation_range("2026-09-01", "2026-10-16", "monthly")
+    assert rec.calls == []
+
+
 def test_max_metrics_range_aggregation_and_sport(api):
     g, rec = api
     g.get_max_metrics_range(

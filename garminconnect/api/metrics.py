@@ -538,11 +538,12 @@ class MetricsMixin(GarminBase):
         """Return heat and altitude acclimation history for a date range.
 
         GET /metrics-service/metrics/heataltitudeacclimation/{aggregation}/{start}/{end}
-        with ``aggregation`` one of ``daily``, ``weekly``, ``monthly``.
+        with ``aggregation`` one of ``daily``, ``weekly``. Garmin has no monthly
+        series for this metric (it answers 404).
         """
         start, end = _validate_date_range(start, end)
-        if aggregation not in {"daily", "weekly", "monthly"}:
-            raise ValueError("aggregation must be 'daily', 'weekly' or 'monthly'")
+        if aggregation not in {"daily", "weekly"}:
+            raise ValueError("aggregation must be 'daily' or 'weekly'")
         url = (
             f"{self.garmin_connect_metrics_base_url}/heataltitudeacclimation/"
             f"{aggregation}/{start}/{end}"
