@@ -111,6 +111,11 @@ def test_refused_or_unknown_answer_is_still_an_auth_error(answers):
     [
         (503, "Service Unavailable", GarminConnectConnectionError),
         (500, "Enter MFA code for login", GarminConnectAuthenticationError),
+        (
+            500,
+            "GARMIN Authentication Application",
+            GarminConnectAuthenticationError,
+        ),
         (200, "Enter MFA code for login", GarminConnectAuthenticationError),
     ],
 )
@@ -189,3 +194,49 @@ def test_token_service_outage_stops_the_fingerprint_rotation():
     ):
         c._login_with_impersonations("x", ("a", "b", "c"), do_login, "e", "p")
     assert len(logins) == 1
+
+
+def test_widget_mfa_connection_error():
+    c = _pending("widget", _DOWN)
+    with pytest.raises(GarminConnectConnectionError, match="could not check") as exc:
+        c.resume_login({}, "123456")
+    assert "0x7f" not in str(exc.value)
+
+
+def test_block_page_with_401_is_not_a_refused_login():
+    """login() searches messages for status codes; an outage must survive that."""
+    g = garminconnect.Garmin("e@x.com", "pw", prompt_mfa=lambda: "123456")
+    c = g.client
+
+    def strategy(*_args):
+        c._mfa_flow = "ios"
+        c._mfa_session = _Session(_Resp(401), _DOWN)
+        raise client_mod._MFARequired()
+
+    with (
+        patch.object(c, "_mobile_login_cffi", strategy),
+        pytest.raises(GarminConnectConnectionError, match="HTTP 401 non-JSON"),
+    ):
+        g.login()
+
+
+def test_token_service_and_fallback_down_submit_the_password_once():
+    g = garminconnect.Garmin("e@x.com", "pw")
+    c = g.client
+    tried = []
+
+    class Down(_Session):
+        def get(self, *args, **kwargs):
+            raise requests.ConnectionError("down")
+
+    def strategy(*_args):
+        tried.append(1)
+        c._establish_session("ST-1", sess=Down())
+
+    with (
+        patch.multiple(c, **dict.fromkeys(_STRATEGIES, strategy)),
+        patch.object(c, "_http_post", return_value=_Resp(503)),
+        pytest.raises(GarminConnectConnectionError),
+    ):
+        g.login()
+    assert len(tried) == 1

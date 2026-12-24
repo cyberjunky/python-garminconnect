@@ -755,24 +755,34 @@ class LoginMixin(_ClientState):
         if not csrf_token:
             raise GarminConnectAuthenticationError("Widget MFA: missing CSRF token")
 
-        r = sess.post(
-            f"{self._sso}/sso/verifyMFA/loginEnterMfaCode",
-            params=getattr(self, "_mfa_login_params", {}),
-            headers=getattr(self, "_mfa_post_headers", {}),
-            data={
-                "mfa-code": mfa_code,
-                "embed": "true",
-                "_csrf": csrf_token,
-                "fromPage": "setupEnterMfaCode",
-            },
-            timeout=30,
-        )
+        try:
+            r = sess.post(
+                f"{self._sso}/sso/verifyMFA/loginEnterMfaCode",
+                params=getattr(self, "_mfa_login_params", {}),
+                headers=getattr(self, "_mfa_post_headers", {}),
+                data={
+                    "mfa-code": mfa_code,
+                    "embed": "true",
+                    "_csrf": csrf_token,
+                    "fromPage": "setupEnterMfaCode",
+                },
+                timeout=30,
+            )
+        except Exception as e:
+            # Type only, as in _complete_mfa().
+            raise _LoginInterruptedError(
+                "Garmin could not check the MFA code (connection error "
+                f"{type(e).__name__}); try again later"
+            ) from e
         _raise_if_rate_limited(r, "Widget MFA verify")
 
         title = _page_title(r.text)
         if title != "Success":
             # The code page again means the code was refused, whatever the status.
-            if r.status_code >= 500 and "mfa" not in title.lower():
+            code_page = any(
+                hint in title.lower() for hint in ("mfa", "authentication application")
+            )
+            if r.status_code >= 500 and not code_page:
                 raise _LoginInterruptedError(
                     f"Garmin could not check the MFA code (HTTP {r.status_code}); "
                     "try again later"

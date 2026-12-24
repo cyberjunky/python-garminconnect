@@ -20,6 +20,7 @@ from ..exceptions import (
     GarminConnectAuthenticationError,
     GarminConnectConnectionError,
     GarminConnectTooManyRequestsError,
+    _LoginInterruptedError,
 )
 from ._common import (
     VALID_CONSENT_FEATURE_TYPES,
@@ -681,6 +682,10 @@ class GarminBase:
                     "Too many login attempts. Please wait a few minutes "
                     "before trying again."
                 ) from e
+
+            if isinstance(e, _LoginInterruptedError):
+                # An outage; its text may mention a 401 from a block page.
+                raise GarminConnectConnectionError(f"Login failed: {e}") from e
 
             if status == 401 or "401" in error_str or "unauthorized" in error_str:
                 raise GarminConnectAuthenticationError(
