@@ -201,3 +201,25 @@ def test_display_name_reload_keeps_the_auth_error():
         pytest.raises(GarminConnectAuthenticationError),
     ):
         g._require_display_name()
+
+
+def test_late_401_retries_with_the_token_another_thread_refreshed():
+    """A 401 for a token that was replaced meanwhile needs no refresh."""
+    c = _client()
+    sent = []
+
+    def request(_method, _url, headers, **_kwargs):
+        sent.append(headers["Authorization"])
+        if len(sent) == 1:
+            c.di_token = "other-thread-access"  # refreshed while in flight
+            return _api_resp(401)
+        return _api_resp(200, {"ok": 1})
+
+    with (
+        patch.object(c, "_token_expires_soon", return_value=False),
+        patch.object(c, "_http_post", return_value=_TokenResp(400)) as refresh,
+        patch.object(c._api_session, "request", side_effect=request),
+    ):
+        assert c.connectapi("/userprofile-service/socialProfile") == {"ok": 1}
+    refresh.assert_not_called()
+    assert sent == ["Bearer old-access", "Bearer other-thread-access"]
