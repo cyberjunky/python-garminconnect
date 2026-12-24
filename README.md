@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **391 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **392 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,7 +52,7 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 469 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 470 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (391 API methods)
+python3 ./demo.py      # comprehensive demo (392 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-469 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+470 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -658,7 +658,7 @@ python3 ./demo.py      # comprehensive demo (391 API methods)
 
 </details>
 
-<details><summary><b>Nutrition</b> (43)</summary>
+<details><summary><b>Nutrition</b> (44)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -701,6 +701,7 @@ python3 ./demo.py      # comprehensive demo (391 API methods)
 | `update_custom_food(custom_food_id, name=None, brand_name=None, serving_unit=None, …)` | Change a custom food's name, brand, serving or nutrient amounts. |
 | `update_custom_meal(custom_meal_id, name=None, foods=None, region_code=None, …)` | Rename a custom meal or replace its foods. |
 | `update_food_log(cdate, log_id, servings=None, serving_id=None, meal_id=None, …)` | Change the amount, serving, meal or time of a logged food. |
+| `update_nutrient_goals(cdate, goals=None, shown=None, tracking=None)` | Change the "other nutrient" goals from `cdate` on. |
 | `update_nutrition_meals(cdate, changes)` | Change meal definitions (name, time window, goals, enabled) from `cdate` on. |
 | `update_nutrition_settings(cdate, changes)` | Change nutrition goals and settings from `cdate` on. |
 | `update_recipe(food_id, name=None, servings=None, ingredients=None, …)` | Change a recipe's name, servings, details or ingredients. |
@@ -1148,7 +1149,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 391 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 392 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 
