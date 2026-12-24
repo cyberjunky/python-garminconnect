@@ -57,7 +57,9 @@ def token_file_path(path: str) -> Path:
 
 
 # Files written by this library, or by garth in versions before 0.3.
-_TOKEN_FILE_NAMES = frozenset({"oauth1_token.json", "oauth2_token.json"})
+_TOKEN_FILE_NAMES = frozenset(
+    {"garmin_tokens.json", "oauth1_token.json", "oauth2_token.json"}
+)
 
 
 def _is_dedicated_token_dir(directory: Path, token_file: Path) -> bool:
@@ -70,17 +72,32 @@ def _is_dedicated_token_dir(directory: Path, token_file: Path) -> bool:
     try:
         if directory.stat().st_mode & stat.S_ISVTX:
             return False  # sticky, so shared by design (/tmp), even when empty
+        names = _TOKEN_FILE_NAMES | {token_file.name}
         return all(
-            entry.name == token_file.name
-            or entry.name in _TOKEN_FILE_NAMES
-            or (
-                entry.name.startswith(f".{token_file.name}.")
-                and entry.name.endswith(".tmp")
+            not entry.is_dir()
+            and (
+                entry.name in names
+                # Leftovers of an interrupted dump().
+                or (
+                    entry.name.endswith(".tmp")
+                    and any(entry.name.startswith(f".{name}.") for name in names)
+                )
             )
             for entry in directory.iterdir()
         )
     except OSError:
         return False
+
+
+def _others_can_replace_files(directory: Path) -> bool:
+    """Whether any local user can swap files here (world-writable, not sticky)."""
+    if os.name != "posix":
+        return False  # Windows reports made-up mode bits
+    try:
+        mode = directory.stat().st_mode
+    except OSError:
+        return False
+    return bool(mode & stat.S_IWOTH) and not mode & stat.S_ISVTX
 
 
 def _build_basic_auth(client_id: str) -> str:
@@ -168,13 +185,21 @@ class TokenStoreMixin(_ClientState):
         # (e.g. not torn across a concurrent refresh).
         with self._token_lock:
             payload = self.dumps()
-        own_dir = not p.parent.exists() or _is_dedicated_token_dir(p.parent, p)
-        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            p.parent.mkdir(mode=0o700, parents=True)
+            own_dir = True
+        except FileExistsError:
+            own_dir = _is_dedicated_token_dir(p.parent, p)
         # mkdir's mode is subject to umask and a no-op if the dir already
         # exists; chmod enforces 0o700 for a directory that is ours.
         if own_dir:
             with contextlib.suppress(OSError):
                 p.parent.chmod(0o700)
+        elif _others_can_replace_files(p.parent):
+            _LOGGER.warning(
+                "The token file is saved in a directory every user can write to, "
+                "so another user could replace it; use a directory of your own"
+            )
         # Open with O_CREAT|O_EXCL mode 0o600 (and O_NOFOLLOW where available)
         # instead of write_text, which would create the file under the umask
         # first. The temp name is unpredictable and O_EXCL is required (not
