@@ -53,7 +53,7 @@ Make your selection:
 ## API Coverage Statistics
 
 - **Total API Methods**: 482 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
-- **Categories**: 16 organized sections
+- **Categories**: 17 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
 - **Daily Health & Activity**: 43 methods (today's health data plus daily calories, resting HR and sleep ranges, editing when a night started and ended, Health Status, today's Body Battery message, stress logged by hand, blood pressure categories, adding and editing a night of sleep, sleep notes, naps, lifestyle logging, lifestyle logging and how much of it was done each day)
@@ -71,6 +71,7 @@ Make your selection:
 - **Activity Editing**: 3 methods (set activity description, set strength-activity exercise sets)
 - **Activity Details & Courses**: 37 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses, multi-day activities: list, details, activities, map, elevation, notes and stats)
 - **Dogs**: 12 methods (dog profiles, breeds, stats, create/edit/retire/delete, photo upload, dogs on activities)
+- **Nutrition**: 44 methods (food search and logs, meals, nutrition settings and goals, reference data)
 
 ### Interactive Features
 
@@ -834,6 +835,14 @@ performs a fresh credential login automatically. To force a clean slate yourself
 g.logout()  # clears in-memory auth + cached tokens (uses GARMINTOKENS)
 g.logout(tokenstore)  # or pass an explicit path
 ```
+
+**One tokenstore per process:** Garmin issues a new refresh token on every
+refresh, after which the old one can be refused. Two programs that run at the same time with
+the same tokenstore (say, a long-running server and a cron job) therefore end
+up refreshing each other's tokens away. Give each its own tokenstore, and log
+in once for each. If Garmin rejects a refresh, API calls raise
+`GarminConnectAuthenticationError`; call `login(tokenstore)` again to load
+tokens saved by another process, or log in with your credentials.
 
 `logout()` removes only the local `garmin_tokens.json` file and preserves its
 directory and unrelated files. It does **not** revoke a token that has already
