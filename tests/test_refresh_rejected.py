@@ -188,3 +188,16 @@ def test_verify_token_keeps_token_when_refresh_fails_transiently():
     assert refresh.call_count == 1
     assert api.call_count == 2
     assert c.di_token == "old-access"
+
+
+def test_display_name_reload_keeps_the_auth_error():
+    """A call that must reload the profile surfaces the rejected refresh as
+    an authentication error, not a connection error."""
+    g = garminconnect.Garmin()
+    g.display_name = None
+    err = GarminConnectAuthenticationError("Garmin rejected the token refresh")
+    with (
+        patch.object(g.client, "connectapi", side_effect=err),
+        pytest.raises(GarminConnectAuthenticationError),
+    ):
+        g._require_display_name()

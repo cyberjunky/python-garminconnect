@@ -867,6 +867,9 @@ class GarminBase:
         if not self.display_name:
             try:
                 self._load_social_profile()
+            except GarminConnectAuthenticationError:
+                # Keep the type: callers re-authenticate on it.
+                raise
             except Exception as e:
                 raise GarminConnectConnectionError(
                     "Could not load the Garmin social profile, so the display "
