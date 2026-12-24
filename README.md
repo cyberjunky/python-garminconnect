@@ -448,7 +448,7 @@ python3 ./demo.py      # comprehensive demo (377 API methods)
 | `get_next_scheduled_workout()` | Return the earliest upcoming scheduled workout (today or later). |
 | `get_scheduled_workout_by_id(scheduled_workout_id)` | Return one scheduled workout. |
 | `get_scheduled_workouts(year, month)` | Return the scheduled workouts of a calendar month. |
-| `get_scheduled_workouts_by_period(start, end)` | Return all scheduled workouts between two dates, including adaptive plans. |
+| `get_scheduled_workouts_by_period(start, end)` | Return scheduled workouts between two dates. |
 | `get_strength_benchmarks()` | Return the strength benchmark exercises (used for 1RM based targets). |
 | `get_workout_by_id(workout_id)` | Return one workout from the library. |
 | `get_workout_count(include_atp=False)` | Return workout counts per sport (`totalCount`, `runningCount`, ...). |
@@ -583,7 +583,7 @@ python3 ./demo.py      # comprehensive demo (377 API methods)
 | `get_gear(userProfileNumber)` | Return the gear of a user profile number (legacy `filterGear` endpoint). |
 | `get_gear_activities(gearUUID, limit=1000)` | Return the activities a piece of gear was used in. |
 | `get_gear_defaults(userProfileNumber)` | Return the default gear per activity type. |
-| `get_gear_details(gear_uuid)` | Return one piece of gear (v2, dashed uuid). |
+| `get_gear_details(gear_uuid)` | Return one piece of gear (v2). |
 | `get_gear_list(start=0, limit=20, gear_statuses=None, …)` | Return the user's gear from the v2 endpoint the web app uses. |
 | `get_gear_make_models(keywords)` | Search Garmin's make/model catalogue for the gear form's autocomplete. |
 | `get_gear_stats(gearUUID)` | Return statistics (e.g. distance) for specific gear UUID. |
