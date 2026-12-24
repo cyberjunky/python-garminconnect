@@ -55,6 +55,22 @@ def _consent_error(
     return consent_exc
 
 
+def _import_result(answer: Any, file_name: str) -> dict[str, Any]:
+    """Return Garmin's import answer with ``status`` and ``fileName`` added."""
+    result = dict(answer) if isinstance(answer, dict) else {}
+    detail = result.get("detailedImportResult")
+    failed = (
+        isinstance(detail, dict)
+        and bool(detail.get("failures"))
+        and not detail.get("successes")
+    )
+    return {
+        **result,
+        "status": "failed" if failed else "uploaded",
+        "fileName": file_name,
+    }
+
+
 class ActivitiesMixin(GarminBase):
     """Activities: listing, search, details, uploads and edits."""
 
@@ -299,8 +315,10 @@ class ActivitiesMixin(GarminBase):
             activity_path: Path to the activity file (FIT, TCX, or GPX).
 
         Returns:
-            Dictionary containing the DetailedImportResult with successes,
-            failures, and activity IDs.
+            Garmin's answer (``detailedImportResult`` with ``successes``,
+            ``failures`` and activity ids) plus ``fileName`` and ``status``:
+            ``"failed"`` when Garmin lists failures and no successes,
+            otherwise ``"uploaded"``. Only those two when Garmin sends no body.
 
         Raises:
             FileNotFoundError: If the activity file does not exist.
@@ -362,9 +380,8 @@ class ActivitiesMixin(GarminBase):
                     "connectapi", url, files=files, headers=headers, api=True
                 )
                 if hasattr(response, "json"):
-                    result: dict[str, Any] = response.json()
-                    return result
-                return {"status": "uploaded", "fileName": file_base_name}
+                    response = response.json()
+                return _import_result(response, file_base_name)
         except GarminConnectConsentRequiredError:
             raise
         except (HTTPError, GarminConnectConnectionError) as e:

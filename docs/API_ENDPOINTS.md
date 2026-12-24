@@ -29,7 +29,7 @@ clock.
 | `get_training_readiness_range(start, end)` | `GET /metrics-service/metrics/trainingreadiness/{start}/{end}` | Several entries per day are possible (`inputContext`). | yes |
 | `get_weekly_training_status(start, end)` | `GET /metrics-service/metrics/trainingstatus/weekly/{displayName}?fromCalendarDate&toCalendarDate` | Weekly load / status series of the Training Status page. | yes |
 | `get_heat_altitude_acclimation(cdate=None)` | `GET /metrics-service/metrics/heataltitudeacclimation/latest/{date}` | | yes |
-| `get_heat_altitude_acclimation_range(start, end, aggregation="daily")` | `GET /metrics-service/metrics/heataltitudeacclimation/{daily\|weekly\|monthly}/{start}/{end}` | | yes |
+| `get_heat_altitude_acclimation_range(start, end, aggregation="daily")` | `GET /metrics-service/metrics/heataltitudeacclimation/{daily\|weekly}/{start}/{end}` | No `monthly`: Garmin answers 404. | yes |
 | `get_cycling_ability(cdate=None)` | `GET /metrics-service/metrics/cycling-ability/latest?calendarDate=` | | yes |
 | `get_cycling_ability_range(start, end, aggregation="DAILY")` | `GET /metrics-service/metrics/cycling-ability?startDate&endDate&aggregation` | Returns `cyclingAbilitiesMap` keyed by date. | yes |
 | `get_running_economy(cdate=None)` | `GET /metrics-service/metrics/runningeconomy/latest/{date}` | Empty without a capable device. | yes (empty) |
