@@ -1055,7 +1055,7 @@ menu_categories = {
                 "key": "upload_timed_strength_workout",
             },
             "a": {
-                "desc": "Scheduled workouts, next 60 days (incl. adaptive plans)",
+                "desc": "Scheduled workouts, next 60 days",
                 "key": "get_scheduled_workouts_by_period",
             },
             "b": {"desc": "Workout counts per sport", "key": "get_workout_count"},
@@ -1081,6 +1081,30 @@ menu_categories = {
             "m": {
                 "desc": "Add a calendar note for today (interactive)",
                 "key": "calendar_note",
+            },
+            "n": {
+                "desc": "Sports a workout can be made for",
+                "key": "get_workout_sports",
+            },
+            "o": {
+                "desc": "Workout counts per sport type",
+                "key": "get_workout_sport_type_counts",
+            },
+            "p": {
+                "desc": "Scheduled-workout summary, next 60 days",
+                "key": "get_workout_schedule_summary",
+            },
+            "r": {
+                "desc": "Export scheduled workouts from '{today}'",
+                "key": "get_workout_schedule_export",
+            },
+            "s": {
+                "desc": "Set a strength benchmark / one-rep max (interactive)",
+                "key": "set_strength_benchmark",
+            },
+            "t": {
+                "desc": "Delete a strength benchmark (interactive)",
+                "key": "delete_strength_benchmark",
             },
         },
     },
@@ -1174,6 +1198,43 @@ menu_categories = {
             "i": {
                 "desc": "Activity type for FIT sport 1, sub-sport 0",
                 "key": "get_activity_type_for_fit_sport",
+            },
+            "j": {"desc": "Multi-day activities", "key": "get_multi_day_activities"},
+            "k": {
+                "desc": "One multi-day activity (interactive)",
+                "key": "get_multi_day_activity",
+            },
+            "l": {
+                "desc": "Activities of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_activities",
+            },
+            "m": {
+                "desc": "Map tracks of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_map",
+            },
+            "n": {
+                "desc": "Elevation of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_elevation",
+            },
+            "o": {
+                "desc": "Daily notes of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_notes",
+            },
+            "p": {
+                "desc": "Totals of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_totals",
+            },
+            "r": {
+                "desc": "Daily stats of a multi-day activity (interactive)",
+                "key": "get_multi_day_activity_daily_stats",
+            },
+            "s": {
+                "desc": "Multi-day activity of latest activity",
+                "key": "get_multi_day_activity_for_activity",
+            },
+            "t": {
+                "desc": "Lifetime multi-day activity stats",
+                "key": "get_multi_day_activity_lifetime_stats",
             },
             "u": {
                 "desc": "Name, sport and distance of a course (interactive)",
@@ -5829,6 +5890,109 @@ def _pick(items: list, label: str, show) -> Any | None:
     return items[int(choice) - 1]
 
 
+def _describe_benchmark(b: dict) -> str:
+    """One line for a strength benchmark exercise, with its saved values."""
+    if not b.get("id"):
+        return f"{b.get('benchmarkKey')} (not set)"
+    unit = (b.get("weightUnit") or {}).get("unitKey")
+    one_rep_max = round(b.get("oneRepMax") or 0, 1)
+    max_weight = round(b.get("maxWeight") or 0, 1)
+    return (
+        f"{b.get('benchmarkKey')}: 1RM {one_rep_max} {unit} "
+        f"({max_weight} x {b.get('reps')})"
+    )
+
+
+def set_strength_benchmark_entry(api: Garmin) -> None:
+    """Save the one-rep max of a benchmark exercise after a y/N confirmation."""
+    try:
+        benchmark = _pick(
+            api.get_strength_benchmarks(), "benchmark exercise", _describe_benchmark
+        )
+        if not benchmark:
+            return
+        saved_unit = (benchmark.get("weightUnit") or {}).get("unitKey")
+        default_unit = saved_unit or (
+            "pound" if str(api.unit_system or "").startswith("statute") else "kilogram"
+        )
+        unit = (
+            input(f"Unit, kilogram or pound [{default_unit}]: ").strip() or default_unit
+        )
+        one_rep_max = input(f"One-rep max in {unit}s (Enter to cancel): ").strip()
+        if not one_rep_max:
+            print("Cancelled")
+            return
+        max_weight_text = input(
+            f"Heaviest weight lifted in {unit}s (Enter: the one-rep max): "
+        ).strip()
+        reps_text = (
+            input("Reps done with that weight [1]: ").strip() if max_weight_text else ""
+        )
+        one_rep_max_value = float(one_rep_max)
+        max_weight = float(max_weight_text) if max_weight_text else None
+        reps = int(reps_text) if reps_text else 1
+        key = benchmark["benchmarkKey"]
+        lifted = f", {reps} x {max_weight} {unit}s" if max_weight is not None else ""
+        if not _confirm(f"Set {key} one-rep max to {one_rep_max} {unit}s{lifted}?"):
+            return
+        call_and_display(
+            api.set_strength_benchmark,
+            key,
+            one_rep_max_value,
+            max_weight=max_weight,
+            reps=reps,
+            unit=unit,
+            method_name="set_strength_benchmark",
+            api_call_desc=(
+                f"api.set_strength_benchmark('{key}', {one_rep_max_value}, "
+                f"max_weight={max_weight}, reps={reps}, unit='{unit}')"
+            ),
+        )
+    except Exception as e:
+        print(f"❌ Error setting strength benchmark: {e}")
+
+
+def delete_strength_benchmark_entry(api: Garmin) -> None:
+    """Delete a saved strength benchmark after a y/N confirmation."""
+    try:
+        saved = [b for b in api.get_strength_benchmarks() if b.get("id")]
+        benchmark = _pick(saved, "saved benchmark", _describe_benchmark)
+        if not benchmark:
+            return
+        key = benchmark["benchmarkKey"]
+        if not _confirm(f"Delete the {key} benchmark?"):
+            return
+        call_and_display(
+            api.delete_strength_benchmark,
+            key,
+            method_name="delete_strength_benchmark",
+            api_call_desc=f"api.delete_strength_benchmark('{key}')",
+        )
+    except Exception as e:
+        print(f"❌ Error deleting strength benchmark: {e}")
+
+
+def _multi_day_entry(api: Garmin, method: str) -> None:
+    """Pick one of the account's multi-day activities and call a read on it."""
+    try:
+        trip = _pick(
+            api.get_multi_day_activities(limit=100),
+            "multi-day activity",
+            lambda t: f"{t.get('name')} ({t.get('startDate')} to {t.get('endDate')})",
+        )
+        if not trip:
+            return
+        uuid = (trip.get("multiDayActivityUUID") or {}).get("uuid")
+        call_and_display(
+            getattr(api, method),
+            uuid,
+            method_name=method,
+            api_call_desc=f"api.{method}('{uuid}')",
+        )
+    except Exception as e:
+        print(f"❌ Error reading multi-day activity: {e}")
+
+
 def _course_entry(api: Garmin, method: str):
     """Build a menu action that picks one of the user's courses and calls ``method``."""
 
@@ -5892,13 +6056,13 @@ def search_courses_entry(api: Garmin) -> None:
     for west, east in spans:
         bounds = {"north": north, "south": south, "east": east, "west": west}
         shown = ", ".join(f"{k}={v:.4f}" for k, v in bounds.items())
-        calls.append((bounds, f"api.search_courses({shown}, size=20)"))
+        calls.append((bounds, f"api.search_courses({shown}, limit=20)"))
     if len(calls) == 1:
         bounds, desc = calls[0]
         call_and_display(
             api.search_courses,
             **bounds,
-            size=20,
+            limit=20,
             method_name="search_courses",
             api_call_desc=desc,
         )
@@ -5907,7 +6071,7 @@ def search_courses_entry(api: Garmin) -> None:
     responses = []
     for bounds, desc in calls:
         try:
-            responses.append((desc, api.search_courses(**bounds, size=20)))
+            responses.append((desc, api.search_courses(**bounds, limit=20)))
         except Exception as e:
             responses.append((desc, f"Error: {e}"))
     call_and_display(
@@ -8182,9 +8346,51 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 lambda: (_today(), (config.today + timedelta(days=60)).isoformat()),
             ),
             "get_workout_count": _web(api, "get_workout_count"),
+            "get_multi_day_activities": _web(api, "get_multi_day_activities"),
+            "get_multi_day_activity": lambda: _multi_day_entry(
+                api, "get_multi_day_activity"
+            ),
+            "get_multi_day_activity_activities": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_activities"
+            ),
+            "get_multi_day_activity_map": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_map"
+            ),
+            "get_multi_day_activity_elevation": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_elevation"
+            ),
+            "get_multi_day_activity_notes": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_notes"
+            ),
+            "get_multi_day_activity_totals": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_totals"
+            ),
+            "get_multi_day_activity_daily_stats": lambda: _multi_day_entry(
+                api, "get_multi_day_activity_daily_stats"
+            ),
+            "get_multi_day_activity_for_activity": _web(
+                api,
+                "get_multi_day_activity_for_activity",
+                lambda: (_latest_activity_id(api),),
+            ),
+            "get_multi_day_activity_lifetime_stats": _web(
+                api, "get_multi_day_activity_lifetime_stats"
+            ),
             "get_workout_sport_types": _web(api, "get_workout_sport_types"),
             "get_workout_types": _web(api, "get_workout_types"),
             "get_strength_benchmarks": _web(api, "get_strength_benchmarks"),
+            "get_workout_sports": _web(api, "get_workout_sports"),
+            "get_workout_sport_type_counts": _web(api, "get_workout_sport_type_counts"),
+            "get_workout_schedule_summary": _web(
+                api,
+                "get_workout_schedule_summary",
+                lambda: (_today(), (config.today + timedelta(days=60)).isoformat()),
+            ),
+            "get_workout_schedule_export": _web(
+                api, "get_workout_schedule_export", lambda: (_today(),)
+            ),
+            "set_strength_benchmark": lambda: set_strength_benchmark_entry(api),
+            "delete_strength_benchmark": lambda: delete_strength_benchmark_entry(api),
             "get_active_training_plans": _web(api, "get_active_training_plans"),
             "search_training_plans": _web(
                 api, "search_training_plans", lambda: (1, 10)

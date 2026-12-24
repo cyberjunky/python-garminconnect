@@ -528,8 +528,8 @@ class TrainingMixin(GarminBase):
         south: float,
         east: float,
         west: float,
-        size: int = 20,
         start: int = 0,
+        limit: int = 20,
         course_types: list[str] | None = None,
         min_distance: float | None = None,
         max_distance: float | None = None,
@@ -540,7 +540,7 @@ class TrainingMixin(GarminBase):
         """Search the public courses (and your own) inside a map area.
 
         GET /course-service/course/search?north=&south=&east=&west=&size=
-        [&start=][&courseType=...][&minDistance=&maxDistance=]
+        [&start=] (``limit`` is sent as ``size``)[&courseType=...][&minDistance=&maxDistance=]
         [&minAscent=&maxAscent=][&courseNameFilter=]. Returns
         ``{"courseSummaryDTOs": [...], "totalSearchHits": n}``; results
         include courses made by other people.
@@ -559,7 +559,7 @@ class TrainingMixin(GarminBase):
             raise ValueError("north must be greater than south")
         params: dict[str, Any] = {
             **bounds,
-            "size": _validate_positive_integer(size, "size"),
+            "size": _validate_positive_integer(limit, "limit"),
         }
         start = _validate_non_negative_integer(start, "start")
         if start:
