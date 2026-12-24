@@ -164,6 +164,22 @@ def test_get_workouts_filters(api):
         g.get_workouts(order_by="RANDOM")
 
 
+@pytest.mark.parametrize(
+    "method", ["get_weekly_wellness_stats", "get_monthly_wellness_stats"]
+)
+def test_wellness_stats_metric_ids(api, method):
+    g, rec = api
+    getattr(g, method)("2026-10-05", "2026-10-12", metric_ids=[60, "61"])
+    assert _last(rec)[2]["params"]["metricId"] == [60, 61]
+    getattr(g, method)("2026-10-05", "2026-10-12")
+    assert _last(rec)[2]["params"]["metricId"] == [60]
+    calls = len(rec.calls)
+    for bad in ([60.9], [True], [0], [-5]):
+        with pytest.raises(ValueError, match="metric_ids"):
+            getattr(g, method)("2026-10-05", "2026-10-12", metric_ids=bad)
+    assert len(rec.calls) == calls
+
+
 def test_training_plans_params_only_when_given(api):
     g, rec = api
     g.get_training_plans()
