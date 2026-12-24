@@ -10,6 +10,7 @@ from ..exceptions import (
     GarminConnectAuthenticationError,
     GarminConnectConnectionError,
     GarminConnectTooManyRequestsError,
+    _LoginInterruptedError,
 )
 from ._base import _ClientState
 from .constants import (
@@ -152,10 +153,18 @@ class SessionMixin(_ClientState):
         """Consume a CAS service ticket — DI token exchange first,
         fall back to JWT_WEB cookie auth.
         """
+        outage: str | None = None
         try:
             self._exchange_service_ticket(ticket, service_url=service_url)
             return
         except Exception as e:
+            if isinstance(e, GarminConnectTooManyRequestsError):
+                outage = "HTTP 429"
+            elif isinstance(e, GarminConnectConnectionError):
+                outage = str(e)
+            elif not isinstance(e, GarminConnectAuthenticationError):
+                # Type only: the text can hold the request URL.
+                outage = type(e).__name__
             _LOGGER.warning(
                 "DI token exchange failed (%s), falling back to JWT_WEB",
                 _sanitize_exception_text(e),
@@ -184,6 +193,11 @@ class SessionMixin(_ClientState):
 
         jwt_web = _jwt_web_from_cookies(self.cs.cookies)
         if not jwt_web:
+            if outage is not None:
+                raise _LoginInterruptedError(
+                    "Garmin accepted the login, but its token service did not "
+                    f"issue a token ({outage}); try again later"
+                )
             raise GarminConnectAuthenticationError(
                 "JWT_WEB cookie not set after ticket consumption"
             )
@@ -231,6 +245,9 @@ class SessionMixin(_ClientState):
         di_token = None
         di_refresh = None
         di_client_id = None
+        # A 5xx or an unreadable answer says nothing about the ticket, so it
+        # must not be reported as an authentication error.
+        outage_status: int | None = None
 
         for client_id in DI_CLIENT_IDS:
             r = self._di_token_post(
@@ -253,6 +270,8 @@ class SessionMixin(_ClientState):
                 _LOGGER.debug(
                     "DI exchange failed for %s: HTTP %s", client_id, r.status_code
                 )
+                if r.status_code >= 500:
+                    outage_status = r.status_code
                 continue
             try:
                 data = r.json()
@@ -262,9 +281,14 @@ class SessionMixin(_ClientState):
                 break
             except Exception as e:
                 _LOGGER.debug("DI token parse failed for %s: %s", client_id, e)
+                outage_status = r.status_code
                 continue
 
         if not di_token:
+            if outage_status is not None:
+                raise GarminConnectConnectionError(
+                    f"DI token exchange failed: HTTP {outage_status}"
+                )
             raise GarminConnectAuthenticationError(
                 "DI token exchange failed for all client IDs"
             )
