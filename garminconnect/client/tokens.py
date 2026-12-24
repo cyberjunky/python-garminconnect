@@ -7,6 +7,7 @@ import logging
 import math
 import os
 import secrets
+import stat
 import time
 from pathlib import Path
 from typing import Any
@@ -53,6 +54,33 @@ def token_file_path(path: str) -> Path:
     if token_path.is_dir() or token_path.suffix.casefold() != ".json":
         return token_path / "garmin_tokens.json"
     return token_path
+
+
+# Files written by this library, or by garth in versions before 0.3.
+_TOKEN_FILE_NAMES = frozenset({"oauth1_token.json", "oauth2_token.json"})
+
+
+def _is_dedicated_token_dir(directory: Path, token_file: Path) -> bool:
+    """Whether an existing directory holds nothing but token files.
+
+    Only such a directory may be made owner-only: the token file can also sit
+    in a project directory, a home directory or /tmp, where changing the mode
+    would lock out everyone else who uses it.
+    """
+    try:
+        if directory.stat().st_mode & stat.S_ISVTX:
+            return False  # sticky, so shared by design (/tmp), even when empty
+        return all(
+            entry.name == token_file.name
+            or entry.name in _TOKEN_FILE_NAMES
+            or (
+                entry.name.startswith(f".{token_file.name}.")
+                and entry.name.endswith(".tmp")
+            )
+            for entry in directory.iterdir()
+        )
+    except OSError:
+        return False
 
 
 def _build_basic_auth(client_id: str) -> str:
@@ -127,9 +155,10 @@ class TokenStoreMixin(_ClientState):
         """Write tokens safely to disk with owner-only permissions.
 
         The token file contains the DI refresh token, which grants persistent
-        account access. It is written as 0o600 inside a 0o700 directory so a
-        permissive process umask can't leave it world-readable on a shared host
-        (GHSA-wjhr-76vg-2hvc).
+        account access. It is written as 0o600 so a permissive process umask
+        can't leave it world-readable on a shared host (GHSA-wjhr-76vg-2hvc).
+        Its directory is made 0o700 when it is created here or holds only
+        token files; a directory with other content keeps its mode.
 
         Writes to a sibling temporary file and atomically replaces the target so
         a concurrent reader never sees a truncated or partial token file.
@@ -139,11 +168,13 @@ class TokenStoreMixin(_ClientState):
         # (e.g. not torn across a concurrent refresh).
         with self._token_lock:
             payload = self.dumps()
+        own_dir = not p.parent.exists() or _is_dedicated_token_dir(p.parent, p)
         p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         # mkdir's mode is subject to umask and a no-op if the dir already
-        # exists; chmod enforces 0o700 unconditionally.
-        with contextlib.suppress(OSError):
-            p.parent.chmod(0o700)
+        # exists; chmod enforces 0o700 for a directory that is ours.
+        if own_dir:
+            with contextlib.suppress(OSError):
+                p.parent.chmod(0o700)
         # Open with O_CREAT|O_EXCL mode 0o600 (and O_NOFOLLOW where available)
         # instead of write_text, which would create the file under the umask
         # first. The temp name is unpredictable and O_EXCL is required (not
