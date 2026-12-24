@@ -11,6 +11,10 @@ page.
 
 ### Added
 
+- **Strength benchmarks can be set and deleted**: new `set_strength_benchmark()` saves an exercise's one-rep max, as the web app's benchmark dialog does (`POST /workout-service/benchmarks` for a new one, `PUT /workout-service/benchmarks/{id}` to change it), and `delete_strength_benchmark()` removes it. Strength workouts with a "% of 1RM" target are based on these. Saved benchmarks show up in `get_strength_benchmarks()` with an `id`. (#511)
+
+- **More workout reads**: `get_workout_schedule_summary()` (how many workouts are scheduled in a range, from the Garmin Connect app), `get_workout_schedule_export()` (the web app's schedule export, with each workout's steps), `get_workout_sports()` (the sports a workout can be made for) and `get_workout_sport_type_counts()` (workouts per sport). All were tested live on a test account and are in `demo.py`. (#511)
+
 - **Multi-day activities can be read**: a multi-day activity groups the activities of a trip or expedition over several days. New `get_multi_day_activities()` lists them and `get_multi_day_activity()` reads one. `get_multi_day_activity_activities()`, `get_multi_day_activity_map()`, `get_multi_day_activity_elevation()` and `get_multi_day_activity_notes()` read its activities, tracks, elevation profile and daily notes. `get_multi_day_activity_totals()` and `get_multi_day_activity_daily_stats()` read its totals and per-day stats, `get_multi_day_activity_lifetime_stats()` the totals over all of them, and `get_multi_day_activity_for_activity()` the trip an activity belongs to. These are the requests the web app's multi-day activity pages send. All are read-only, were tested live on a test account, and are in `demo.py`. (#512)
 
 ### Fixed
