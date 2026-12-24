@@ -279,6 +279,10 @@ class GearMixin(GarminBase):
     ) -> dict[str, Any]:
         """Link gear to an activity. Requires a gearUUID and an activity_id.
 
+        Gear already linked to the activity stays linked. To swap one pair of
+        shoes for another, also unlink the old pair with
+        :meth:`remove_gear_from_activity`.
+
         Args:
             gearUUID: UID for gear to add to activity. Findable though the get_gear function
             activity_id: Integer ID for the activity to add the gear to

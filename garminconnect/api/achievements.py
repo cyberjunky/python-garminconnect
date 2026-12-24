@@ -43,16 +43,28 @@ class AchievementsMixin(GarminBase):
     ) -> dict[str, Any]:
         """Return personal records for current user.
 
-        Returns raw personal record entries from Garmin Connect.
-        For running records (activityType == 'running'), typeId maps to:
-          - 1: 1 km
-          - 2: 1 mile
-          - 3: 5 km
-          - 4: 10 km
-          - 5: Half marathon
-          - 6: Marathon
-          - 7: Longest run (distance in meters; duration requires
-            calling activity-service/activity/{activityId})
+        Returns raw personal record entries from Garmin Connect, one per
+        record. ``typeId`` says what the record is, and so the unit of
+        ``value``:
+
+          - 1 to 6: fastest 1 km, 1 mile, 5 km, 10 km, half marathon and
+            marathon run (seconds)
+          - 7: longest run (meters; duration requires calling
+            activity-service/activity/{activityId})
+          - 8: longest ride (meters)
+          - 9: most ascent on a ride (meters)
+          - 10: best 20-minute average power on a ride (watts)
+          - 11: fastest 40 km ride (seconds)
+          - 12 to 14: most steps in a day, week and month
+          - 15 and 16: longest and current step goal streak (days)
+          - 17: longest pool swim (meters)
+          - 18 to 26: fastest pool swims, 100 m to 1650 yd (seconds)
+          - 28 to 32 and 45 to 51: heaviest strength lifts (grams)
+
+        Wheelchair records have ids of their own.
+        :meth:`get_personal_record_types` lists every type with its key and
+        sport. Step records have no activity; ``prStartTimeGmt`` has their
+        date.
 
         Args:
             include_history: When set, sent as ``includeHistory`` (the web app
