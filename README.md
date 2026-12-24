@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **373 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **404 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,7 +52,7 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 451 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 482 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
@@ -61,15 +61,15 @@ Make your selection:
 - **Historical Data & Trends**: 33 methods (date range queries, weekly aggregates, strength totals per exercise, stamina curve change, sleep scores)
 - **Activities & Workouts**: 39 methods (comprehensive activity, workout management, typed workout uploads including strength and swim CSS targets, in-place edit, scheduling, push to device, import, activity type/subtype filtering, earliest-upcoming-workout lookup, activity photos: list, add and remove)
 - **Body Composition & Weight**: 11 methods (weight tracking, body composition)
-- **Goals & Achievements**: 31 methods (challenges, badges, goals, wheelchair pushes goal, personal records: add, accept, discard, delete, show or hide types)
+- **Goals & Achievements**: 37 methods (challenges, badges, goals: create, edit and delete activity goals, delete the weight goal, wheelchair pushes goal)
 - **Device & Technical**: 14 methods (device info, settings)
 - **Gear & Equipment**: 13 methods (gear management, tracking, creation)
 - **Hydration & Wellness**: 30 methods (hydration, nutrition, blood pressure, menstrual reads and writes, Jet Lag Adviser trips)
 - **System & Export**: 5 methods (reporting, logout, GraphQL, health snapshot download)
-- **Training Plans & Calendar**: 23 methods (calendar weeks/years/events, upcoming and primary race events, active plans and plan tasks, plans, plan by ID, typed strength workout uploads including timed sets, exercise catalog search, in-place workout editing, push to device, workout scheduling management)
+- **Training Plans & Calendar**: 29 methods (calendar weeks/years/events, upcoming and primary race events, active plans and plan tasks, plans, plan by ID, typed strength workout uploads including timed sets, exercise catalog search, in-place workout editing, push to device, workout scheduling management, schedule summary and export, strength benchmarks: set and delete)
 - **Golf**: 5 methods (scorecard summary, scorecard detail, shot data, club stats, user stats)
 - **Activity Editing**: 3 methods (set activity description, set strength-activity exercise sets)
-- **Activity Details & Courses**: 19 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses)
+- **Activity Details & Courses**: 37 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses, multi-day activities: list, details, activities, map, elevation, notes and stats)
 - **Dogs**: 12 methods (dog profiles, breeds, stats, create/edit/retire/delete, photo upload, dogs on activities)
 
 ### Interactive Features
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (373 API methods)
+python3 ./demo.py      # comprehensive demo (404 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-451 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+482 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -366,7 +366,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 
 </details>
 
-<details><summary><b>Activities</b> (55)</summary>
+<details><summary><b>Activities</b> (65)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -411,6 +411,16 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `get_fastest_splits(start, end, activity_type='running', number_of_bests=10)` | Return the fastest splits (best times per distance) in a date range. |
 | `get_favorite_activities(limit=5)` | Return activities marked as favorite (`activityList`). |
 | `get_last_activity()` | Return the most recent activity. |
+| `get_multi_day_activities(start=0, limit=20)` | Return the account's multi-day activities, newest first. |
+| `get_multi_day_activity(multi_day_activity_id)` | Return one multi-day activity. |
+| `get_multi_day_activity_activities(multi_day_activity_id)` | Return the activities of a multi-day activity, oldest first. |
+| `get_multi_day_activity_daily_stats(multi_day_activity_id, metrics=None)` | Return a multi-day activity's stats per day, split by activity type. |
+| `get_multi_day_activity_elevation(multi_day_activity_id)` | Return the combined elevation profile of a multi-day activity. |
+| `get_multi_day_activity_for_activity(activity_id)` | Return the multi-day activity an activity belongs to, as a list. |
+| `get_multi_day_activity_lifetime_stats(metrics=None)` | Return totals over all of the account's multi-day activities. |
+| `get_multi_day_activity_map(multi_day_activity_id)` | Return the tracks of a multi-day activity's activities. |
+| `get_multi_day_activity_notes(multi_day_activity_id, start=None, end=None)` | Return the per-day notes of a multi-day activity, `[{date, note}]`. |
+| `get_multi_day_activity_totals(multi_day_activity_id, metrics=None)` | Return a multi-day activity's totals for some metrics. |
 | `get_progress_summary_between_dates(startdate, enddate, metric='distance', groupbyactivities=True)` | Return progress totals (distance, duration, ...) between two dates. |
 | `get_training_load_activities(startdate, enddate, *, metrics=None, activitytype=None)` | Fetch individual activities and their training load metrics for a date range. |
 | `get_weekly_activity_stats(start, end, group_by_activity_type=True)` | Return weekly activity aggregates (VO2 max, distance, duration, ...). |
@@ -428,25 +438,31 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 
 </details>
 
-<details><summary><b>Workouts</b> (24)</summary>
+<details><summary><b>Workouts</b> (30)</summary>
 
 | Method | Description |
 | --- | --- |
 | `copy_workout(workout_id, name)` | Duplicate a workout under a new name and return the copy. |
+| `delete_strength_benchmark(benchmark_key)` | Delete the saved strength benchmark of an exercise. |
 | `delete_workout(workout_id)` | Delete a workout template from the workout library. |
 | `download_workout(workout_id)` | Download a workout as a FIT file. |
 | `get_next_scheduled_workout()` | Return the earliest upcoming scheduled workout (today or later). |
 | `get_scheduled_workout_by_id(scheduled_workout_id)` | Return one scheduled workout. |
 | `get_scheduled_workouts(year, month)` | Return the scheduled workouts of a calendar month. |
-| `get_scheduled_workouts_by_period(start, end)` | Return all scheduled workouts between two dates, including adaptive plans. |
+| `get_scheduled_workouts_by_period(start, end)` | Return scheduled workouts between two dates. |
 | `get_strength_benchmarks()` | Return the strength benchmark exercises (used for 1RM based targets). |
 | `get_workout_by_id(workout_id)` | Return one workout from the library. |
 | `get_workout_count(include_atp=False)` | Return workout counts per sport (`totalCount`, `runningCount`, ...). |
+| `get_workout_schedule_export(start=None, end=None)` | Return the scheduled workouts with their full steps, for export. |
+| `get_workout_schedule_summary(start=None, end=None)` | Return how many workouts are scheduled, and the first and last date. |
+| `get_workout_sport_type_counts()` | Return how many workouts the library holds per sport. |
 | `get_workout_sport_types()` | Return the sport types that have workouts in the library. |
+| `get_workout_sports()` | Return the sports a workout can be created for. |
 | `get_workout_types()` | Return the workout dictionaries (step, condition, target, sport, equipment types). |
 | `get_workouts(start=0, limit=100, *, my_workouts_only=None, …)` | Return workouts starting at offset `start` with at most `limit` results. |
 | `reschedule_workout(scheduled_workout_id, cdate)` | Move a scheduled workout to another date. |
 | `schedule_workout(workout_id, date_str)` | Schedule a workout on a specific date in the Garmin calendar. |
+| `set_strength_benchmark(benchmark_key, one_rep_max, max_weight=None, reps=1, unit=None)` | Save a strength benchmark (one-rep max) for an exercise. |
 | `unschedule_workout(scheduled_workout_id)` | Remove a scheduled workout from the calendar without deleting the template. |
 | `update_workout(workout_id, workout_json)` | Replace an existing workout in place, keeping its id. |
 | `upload_cycling_workout(workout)` | Upload a typed cycling workout. |
@@ -459,7 +475,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 
 </details>
 
-<details><summary><b>Training plans, calendar, courses & reports</b> (35)</summary>
+<details><summary><b>Training plans, calendar, courses & reports</b> (43)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -480,9 +496,16 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `get_calendar_week(cdate=None, first_day_of_week=1)` | Return the calendar items of the week containing `cdate`. |
 | `get_calendar_year(year)` | Return the year overview (which days have items). |
 | `get_course(course_id)` | Return a course with its geo points. |
+| `get_course_climbs(course_id)` | Return the known climbs along a course (`[]` if none). |
+| `get_course_demands(course_id)` | Return how hard a cycling course is on each energy system. |
 | `get_course_favorites()` | Return courses marked as favorite. |
+| `get_course_lines(course_id)` | Return a course's track as line segments. |
+| `get_course_metadata(course_id)` | Return a course's name, owner, sport, privacy and distance, without points. |
+| `get_course_onroute_features(course_id, climbs=True, hazards=True, unpaved_sections=True, …)` | Return the climbs, hazards, unpaved and busy sections along a course. |
 | `get_courses()` | Return the user's courses. |
+| `get_pace_band_summaries(course_id)` | Return the PacePro pace bands made for a course (`[]` if none). |
 | `get_pace_bands()` | Return the user's PacePro pace bands. |
+| `get_power_guides(course_id=None)` | Return the user's PowerGuide summaries, or those made for one course. |
 | `get_primary_event()` | Return the primary (focus) race event, or None when there is none. |
 | `get_report_status(report_id)` | Return the progress of a report export (`progress.status`). |
 | `get_training_plan_by_id(plan_id)` | Return details for a specific training plan. |
@@ -493,6 +516,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `move_calendar_item(item_type, item_id, cdate, item=None)` | Move a calendar item (workout, note, ...) to another date. |
 | `request_report(category, start, end, options=None, locale='en-US')` | Start a PDF report export and return `{"reportId", "estimatedTimeForStatusCheck"}`. |
 | `schedule_training_plan(plan_id, start_date)` | Schedule a training plan from the catalogue starting on `start_date`. |
+| `search_courses(north, south, east, west, start=0, limit=20, course_types=None, …)` | Search the public courses (and your own) inside a map area. |
 | `search_training_plans(start=1, limit=20, locale='en', **filters)` | Browse the Garmin training plan catalogue (`trainingPlanList`). |
 | `set_course_favorite(course_id, favorite=True)` | Mark or unmark a course as favorite. |
 | `update_calendar_event(event_id, event)` | Update a calendar event with a full event object. |
@@ -501,14 +525,17 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 
 </details>
 
-<details><summary><b>Goals, badges & challenges</b> (34)</summary>
+<details><summary><b>Goals, badges & challenges</b> (40)</summary>
 
 | Method | Description |
 | --- | --- |
 | `accept_personal_record_candidate(candidate_id)` | Accept a personal-record candidate and return the new record. |
 | `add_personal_record(type_id, value, record_date)` | Add a personal record by hand and return it. |
+| `create_goal(name, goal_type, target, period, start_date=None, activity_type='all')` | Create an activity goal, such as "run 50 km in 30 days", and return it. |
+| `delete_goal(goal_id)` | Delete an activity goal. |
 | `delete_personal_record(record_id)` | Delete a personal record. |
 | `delete_personal_record_candidate(candidate_id)` | Discard a personal-record candidate. |
+| `delete_weight_goal()` | Delete the current weight goal. |
 | `get_active_adhoc_challenges()` | Return ad-hoc (friend) challenges that are still running. |
 | `get_adhoc_challenges(start, limit)` | Return adhoc challenges for the current user. |
 | `get_available_badge_challenges(start, limit)` | Return available badge challenges. |
@@ -522,6 +549,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `get_badges_for_day(cdate=None)` | Return badges earned on a day. |
 | `get_completed_virtual_challenges(start=1, limit=100)` | Return completed virtual (expedition) challenges. |
 | `get_earned_badges()` | Return all earned badges for the current user. |
+| `get_effective_goal(goal_type, cdate=None)` | Return one daily goal in effect on a day, as `{"goalType", "goalValue"}`. |
 | `get_effective_goals(cdate=None)` | Return the daily goals in effect on a day (intensity minutes, floors, hydration, ...). |
 | `get_goals(status='active', start=1, limit=30)` | Return goals by status (active, future or past). |
 | `get_in_progress_badges()` | Return all badges currently in progress for the current user. |
@@ -535,10 +563,12 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `get_personal_records_for_activity(activity_id)` | Return personal records set by one activity. |
 | `get_pushes_goal(cdate=None)` | Return the effective wheelchair pushes goal for a day (device vs. user goal). |
 | `get_steps_goal(cdate=None)` | Return the effective step goal for a day (device vs. user goal). |
+| `get_user_goal(goal_type, tracking_period='DAILY')` | Return the current user goal of one type, or `{}` when there is none. |
 | `get_user_goals()` | Return the user's wellness goals (steps, weight, calories, ...). |
 | `get_weight_goal(start, end)` | Return the weight goal(s) in effect over a date range. |
 | `set_daily_goal(goal_type, value, cdate=None)` | Set a daily wellness goal such as intensity minutes, floors or hydration. |
 | `set_personal_record_type_visible(type_id, visible)` | Show or hide a personal-record type and return it. |
+| `update_goal(goal_id, name=None, goal_type=None, target=None, …)` | Change an activity goal; only the fields given change. |
 
 </details>
 
@@ -579,7 +609,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `get_gear(userProfileNumber)` | Return the gear of a user profile number (legacy `filterGear` endpoint). |
 | `get_gear_activities(gearUUID, limit=1000)` | Return the activities a piece of gear was used in. |
 | `get_gear_defaults(userProfileNumber)` | Return the default gear per activity type. |
-| `get_gear_details(gear_uuid)` | Return one piece of gear (v2, dashed uuid). |
+| `get_gear_details(gear_uuid)` | Return one piece of gear (v2). |
 | `get_gear_list(start=0, limit=20, gear_statuses=None, …)` | Return the user's gear from the v2 endpoint the web app uses. |
 | `get_gear_make_models(keywords)` | Search Garmin's make/model catalogue for the gear form's autocomplete. |
 | `get_gear_stats(gearUUID)` | Return statistics (e.g. distance) for specific gear UUID. |
@@ -640,7 +670,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 
 </details>
 
-<details><summary><b>Nutrition</b> (43)</summary>
+<details><summary><b>Nutrition</b> (44)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -683,6 +713,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `update_custom_food(custom_food_id, name=None, brand_name=None, serving_unit=None, …)` | Change a custom food's name, brand, serving or nutrient amounts. |
 | `update_custom_meal(custom_meal_id, name=None, foods=None, region_code=None, …)` | Rename a custom meal or replace its foods. |
 | `update_food_log(cdate, log_id, servings=None, serving_id=None, meal_id=None, …)` | Change the amount, serving, meal or time of a logged food. |
+| `update_nutrient_goals(cdate, goals=None, shown=None, tracking=None)` | Change the "other nutrient" goals from `cdate` on. |
 | `update_nutrition_meals(cdate, changes)` | Change meal definitions (name, time window, goals, enabled) from `cdate` on. |
 | `update_nutrition_settings(cdate, changes)` | Change nutrition goals and settings from `cdate` on. |
 | `update_recipe(food_id, name=None, servings=None, ingredients=None, …)` | Change a recipe's name, servings, details or ingredients. |
@@ -1130,7 +1161,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 373 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 404 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 
