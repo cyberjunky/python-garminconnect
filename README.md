@@ -422,7 +422,7 @@ python3 ./demo.py      # comprehensive demo (404 API methods)
 | `get_multi_day_activity_map(multi_day_activity_id)` | Return the tracks of a multi-day activity's activities. |
 | `get_multi_day_activity_notes(multi_day_activity_id, start=None, end=None)` | Return the per-day notes of a multi-day activity, `[{date, note}]`. |
 | `get_multi_day_activity_totals(multi_day_activity_id, metrics=None)` | Return a multi-day activity's totals for some metrics. |
-| `get_progress_summary_between_dates(startdate, enddate, metric='distance', groupbyactivities=True)` | Return progress totals (distance, duration, ...) between two dates. |
+| `get_progress_summary_between_dates(startdate, enddate, metric='distance', groupbyactivities=True, aggregation='lifetime')` | Return progress totals (distance, duration, ...) between two dates. |
 | `get_training_load_activities(startdate, enddate, *, metrics=None, activitytype=None)` | Fetch individual activities and their training load metrics for a date range. |
 | `get_weekly_activity_stats(start, end, group_by_activity_type=True)` | Return weekly activity aggregates (VO2 max, distance, duration, ...). |
 | `import_activity(activity_path)` | Upload activity as an import (not re-exported to third parties like Strava). |
