@@ -4119,6 +4119,34 @@ class TestActivityUpload:
         assert not filename.startswith('"')
         assert not filename.endswith('"')
 
+    @pytest.mark.parametrize(
+        ("successes", "failures", "status"),
+        [
+            ([{"internalId": 5}], [], "uploaded"),
+            ([], [{"messages": [{"code": 1, "content": "Corrupt"}]}], "failed"),
+            ([{"internalId": 5}], [{"messages": []}], "uploaded"),
+        ],
+        ids=["success", "failure", "mixed"],
+    )
+    def test_import_activity_returns_garmins_answer(
+        self, tmp_path, successes, failures, status
+    ):
+        fit_file = tmp_path / "activity.fit"
+        fit_file.write_bytes(b"x")
+        g = garminconnect.Garmin()
+        body = {"detailedImportResult": {"successes": successes, "failures": failures}}
+        with patch.object(g.client, "post", return_value=body):
+            result = g.import_activity(str(fit_file))
+        assert result == {**body, "status": status, "fileName": "activity.fit"}
+
+    def test_import_activity_without_a_body(self, tmp_path):
+        fit_file = tmp_path / "activity.fit"
+        fit_file.write_bytes(b"x")
+        g = garminconnect.Garmin()
+        with patch.object(g.client, "post", return_value={}):
+            result = g.import_activity(str(fit_file))
+        assert result == {"status": "uploaded", "fileName": "activity.fit"}
+
 
 # ---------------------------------------------------------------------------
 # Errors for old garth tokens and missing login
