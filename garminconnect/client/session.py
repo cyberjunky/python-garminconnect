@@ -126,6 +126,15 @@ class SessionMixin(_ClientState):
                 return False
             _LOGGER.debug("Token validation inconclusive (kept): %s", msg)
             return True
+        except GarminConnectAuthenticationError as e:
+            # The API answered 401 and the refresh token was refused too.
+            self._last_rejection_status = 401
+            _LOGGER.warning(
+                "%s: %s",
+                self._token_rejected_message("Token rejected by API tier"),
+                e,
+            )
+            return False
         except Exception as e:
             _LOGGER.debug(
                 "Token validation inconclusive (kept): %s",

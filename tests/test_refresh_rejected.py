@@ -95,10 +95,13 @@ def test_successful_refresh_after_401_retries_with_new_token():
             c._api_session,
             "request",
             side_effect=[_api_resp(401), _api_resp(200, {"ok": 1})],
-        ),
+        ) as api,
     ):
         assert c.connectapi("/userprofile-service/socialProfile") == {"ok": 1}
     assert c.di_token == "new-access"
+    first, retry = (call.kwargs["headers"] for call in api.call_args_list)
+    assert first["Authorization"] == "Bearer old-access"
+    assert retry["Authorization"] == "Bearer new-access"
 
 
 def test_refresh_failure_never_logs_the_response_body(caplog):
@@ -153,3 +156,26 @@ def test_login_with_rejected_refresh_falls_back_to_credentials(tmp_path):
         g.login(str(tmp_path / "tokens"))
     chain.assert_called_once()
     assert g.display_name == "user"
+
+
+def test_verify_token_counts_a_rejected_refresh_as_rejection():
+    """Through the real helper: login must try the next strategy instead of
+    accepting a token the API rejects and that cannot be refreshed."""
+    c = _client()
+    with (
+        patch.object(c, "_token_expires_soon", return_value=False),
+        patch.object(c, "_http_post", return_value=_TokenResp(400)),
+        patch.object(c._api_session, "request", return_value=_api_resp(401)),
+    ):
+        assert c._verify_token() is False
+    assert c._last_rejection_status == 401
+
+
+def test_verify_token_keeps_token_when_refresh_fails_transiently():
+    c = _client()
+    with (
+        patch.object(c, "_token_expires_soon", return_value=False),
+        patch.object(c, "_http_post", return_value=_TokenResp(503)),
+        patch.object(c._api_session, "request", return_value=_api_resp(503)),
+    ):
+        assert c._verify_token() is True
