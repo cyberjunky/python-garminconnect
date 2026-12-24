@@ -1521,7 +1521,7 @@ class HealthMixin(GarminBase):
             )
         sleep_id = _coerce_positive_id(current["id"], "sleep id")
 
-        tz = self._user_tzinfo()
+        tz = self._profile_tzinfo()
 
         def local_ms(dt: datetime) -> int:
             wall = dt.astimezone(tz).replace(tzinfo=None)
@@ -1640,7 +1640,7 @@ class HealthMixin(GarminBase):
         _require_whole_seconds(end, "nap_end")
         if not _MIN_NAP <= end - start <= _MAX_NAP:
             raise ValueError("a nap must last from 5 minutes to 3 hours")
-        tz = self._user_tzinfo()
+        tz = self._profile_tzinfo()
 
         def offset_minutes(dt: datetime) -> int:
             offset = dt.astimezone(tz).utcoffset() or timedelta(0)
