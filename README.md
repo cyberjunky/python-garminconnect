@@ -11,7 +11,7 @@
 The Garmin Connect API library comes with two examples:
 
 - **`example.py`** - Simple getting-started example showing authentication, token storage, and basic API calls
-- **`demo.py`** - Comprehensive demo providing access to **373 API methods** organized into **17 categories** for easy navigation
+- **`demo.py`** - Comprehensive demo providing access to **383 API methods** organized into **17 categories** for easy navigation
 
 ```bash
 $ ./demo.py
@@ -52,7 +52,7 @@ Make your selection:
 
 ## API Coverage Statistics
 
-- **Total API Methods**: 451 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
+- **Total API Methods**: 461 methods; every method with a one-line description is listed in the [Method Reference](#-method-reference)
 - **Categories**: 16 organized sections
 - **Web-app endpoint map**: the endpoints the Garmin Connect web app uses documented with the exact request it sends and whether it was verified live, in [docs/API_ENDPOINTS.md](docs/API_ENDPOINTS.md); the dashboard's GraphQL operations are in [docs/graphql_operations.md](docs/graphql_operations.md)
 - **User & Profile**: 14 methods (basic user info, settings, upload consent)
@@ -69,7 +69,7 @@ Make your selection:
 - **Training Plans & Calendar**: 29 methods (calendar weeks/years/events, upcoming and primary race events, active plans and plan tasks, plans, plan by ID, typed strength workout uploads including timed sets, exercise catalog search, in-place workout editing, push to device, workout scheduling management, schedule summary and export, strength benchmarks: set and delete)
 - **Golf**: 5 methods (scorecard summary, scorecard detail, shot data, club stats, user stats)
 - **Activity Editing**: 3 methods (set activity description, set strength-activity exercise sets)
-- **Activity Details & Courses**: 19 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses)
+- **Activity Details & Courses**: 29 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses, multi-day activities: list, details, activities, map, elevation, notes and stats)
 - **Dogs**: 12 methods (dog profiles, breeds, stats, create/edit/retire/delete, photo upload, dogs on activities)
 
 ### Interactive Features
@@ -133,13 +133,13 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -e ".[example]"
 
 python3 ./example.py   # simple getting-started example
-python3 ./demo.py      # comprehensive demo (373 API methods)
+python3 ./demo.py      # comprehensive demo (383 API methods)
 ```
 
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-451 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+461 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -366,7 +366,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 
 </details>
 
-<details><summary><b>Activities</b> (55)</summary>
+<details><summary><b>Activities</b> (65)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -411,6 +411,16 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `get_fastest_splits(start, end, activity_type='running', number_of_bests=10)` | Return the fastest splits (best times per distance) in a date range. |
 | `get_favorite_activities(limit=5)` | Return activities marked as favorite (`activityList`). |
 | `get_last_activity()` | Return the most recent activity. |
+| `get_multi_day_activities(start=0, limit=20)` | Return the account's multi-day activities, newest first. |
+| `get_multi_day_activity(multi_day_activity_id)` | Return one multi-day activity. |
+| `get_multi_day_activity_activities(multi_day_activity_id)` | Return the activities of a multi-day activity, oldest first. |
+| `get_multi_day_activity_daily_stats(multi_day_activity_id, metrics=None)` | Return a multi-day activity's stats per day, split by activity type. |
+| `get_multi_day_activity_elevation(multi_day_activity_id)` | Return the combined elevation profile of a multi-day activity. |
+| `get_multi_day_activity_for_activity(activity_id)` | Return the multi-day activity an activity belongs to, as a list. |
+| `get_multi_day_activity_lifetime_stats(metrics=None)` | Return totals over all of the account's multi-day activities. |
+| `get_multi_day_activity_map(multi_day_activity_id)` | Return the tracks of a multi-day activity's activities. |
+| `get_multi_day_activity_notes(multi_day_activity_id, start=None, end=None)` | Return the per-day notes of a multi-day activity, `[{date, note}]`. |
+| `get_multi_day_activity_totals(multi_day_activity_id, metrics=None)` | Return a multi-day activity's totals for some metrics. |
 | `get_progress_summary_between_dates(startdate, enddate, metric='distance', groupbyactivities=True)` | Return progress totals (distance, duration, ...) between two dates. |
 | `get_training_load_activities(startdate, enddate, *, metrics=None, activitytype=None)` | Fetch individual activities and their training load metrics for a date range. |
 | `get_weekly_activity_stats(start, end, group_by_activity_type=True)` | Return weekly activity aggregates (VO2 max, distance, duration, ...). |
@@ -436,14 +446,14 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `delete_strength_benchmark(benchmark_key)` | Delete the saved strength benchmark of an exercise. |
 | `delete_workout(workout_id)` | Delete a workout template from the workout library. |
 | `download_workout(workout_id)` | Download a workout as a FIT file. |
-| `export_workout_schedule(start=None, end=None)` | Return the scheduled workouts with their full steps, for export. |
 | `get_next_scheduled_workout()` | Return the earliest upcoming scheduled workout (today or later). |
 | `get_scheduled_workout_by_id(scheduled_workout_id)` | Return one scheduled workout. |
 | `get_scheduled_workouts(year, month)` | Return the scheduled workouts of a calendar month. |
-| `get_scheduled_workouts_by_period(start, end)` | Return all scheduled workouts between two dates, including adaptive plans. |
+| `get_scheduled_workouts_by_period(start, end)` | Return scheduled workouts between two dates. |
 | `get_strength_benchmarks()` | Return the strength benchmark exercises (used for 1RM based targets). |
 | `get_workout_by_id(workout_id)` | Return one workout from the library. |
 | `get_workout_count(include_atp=False)` | Return workout counts per sport (`totalCount`, `runningCount`, ...). |
+| `get_workout_schedule_export(start=None, end=None)` | Return the scheduled workouts with their full steps, for export. |
 | `get_workout_schedule_summary(start=None, end=None)` | Return how many workouts are scheduled, and the first and last date. |
 | `get_workout_sport_type_counts()` | Return how many workouts the library holds per sport. |
 | `get_workout_sport_types()` | Return the sport types that have workouts in the library. |
@@ -579,7 +589,7 @@ python3 ./demo.py      # comprehensive demo (373 API methods)
 | `get_gear(userProfileNumber)` | Return the gear of a user profile number (legacy `filterGear` endpoint). |
 | `get_gear_activities(gearUUID, limit=1000)` | Return the activities a piece of gear was used in. |
 | `get_gear_defaults(userProfileNumber)` | Return the default gear per activity type. |
-| `get_gear_details(gear_uuid)` | Return one piece of gear (v2, dashed uuid). |
+| `get_gear_details(gear_uuid)` | Return one piece of gear (v2). |
 | `get_gear_list(start=0, limit=20, gear_statuses=None, …)` | Return the user's gear from the v2 endpoint the web app uses. |
 | `get_gear_make_models(keywords)` | Search Garmin's make/model catalogue for the gear form's autocomplete. |
 | `get_gear_stats(gearUUID)` | Return statistics (e.g. distance) for specific gear UUID. |
@@ -1130,7 +1140,7 @@ activity has photos attached.
 
 ### Additional Resources
 - **Simple Example**: [example.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/example.py) - Getting started guide
-- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 373 API methods
+- **Comprehensive Demo**: [demo.py](https://raw.githubusercontent.com/cyberjunky/python-garminconnect/master/demo.py) - All 383 API methods
 - **API Documentation**: Comprehensive method documentation in source code
 - **Test Cases**: Real-world usage examples in `tests/` directory
 

@@ -101,9 +101,9 @@ def test_schedule_summary_rejects_bad_dates(api: Api, start: Any, end: Any, matc
 
 def test_export_schedule_params(api: Api):
     g, _, reads = api
-    g.export_workout_schedule()
-    g.export_workout_schedule("2026-12-01")
-    g.export_workout_schedule("2026-12-01", "2026-12-10")
+    g.get_workout_schedule_export()
+    g.get_workout_schedule_export("2026-12-01")
+    g.get_workout_schedule_export("2026-12-01", "2026-12-10")
     assert [kw["params"] for _, kw in reads] == [
         {},
         {"startDate": "2026-12-01"},
@@ -115,7 +115,7 @@ def test_export_schedule_params(api: Api):
 def test_export_schedule_needs_start_with_end(api: Api):
     g, _, reads = api
     with pytest.raises(ValueError, match="start is required"):
-        g.export_workout_schedule(end="2026-12-10")
+        g.get_workout_schedule_export(end="2026-12-10")
     assert reads == []
 
 
