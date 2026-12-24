@@ -738,6 +738,8 @@ class ActivitiesMixin(GarminBase):
             f"{self.garmin_connect_fitnessstats_service_url}/activity/availableMetrics"
         )
         params: dict[str, Any] = {"startDate": start, "endDate": end}
+        if isinstance(activity_types, str):
+            raise ValueError("activity_types must be a list of activity type keys")
         if activity_types:
             params["activityType"] = [str(t).strip() for t in activity_types]
         logger.debug("Requesting available fitness metrics")

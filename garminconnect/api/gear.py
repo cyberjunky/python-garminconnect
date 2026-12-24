@@ -350,6 +350,8 @@ class GearMixin(GarminBase):
         """
         start = _validate_non_negative_integer(start, "start")
         limit = _validate_positive_integer(limit, "limit")
+        if isinstance(gear_statuses, str):
+            raise ValueError("gear_statuses must be a list of gear statuses")
         url = f"{self.garmin_connect_gear_service_url}/gear/v2/list"
         params: dict[str, Any] = {"start": start, "limit": limit}
         if gear_statuses:
