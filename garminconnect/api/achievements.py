@@ -395,7 +395,8 @@ class AchievementsMixin(GarminBase):
         """Create an activity goal, such as "run 50 km in 30 days", and return it.
 
         POST /goal-service/goal/goal with the body the web app's "Create a New
-        Goal" form sends. These are the goals :meth:`get_goals` lists.
+        Goal" form sends. These are the goals :meth:`get_goals` lists. Like
+        the web app, it creates the goal with ``"privacy": "public"``.
 
         Args:
             name: Up to 49 characters, as in the web app.
