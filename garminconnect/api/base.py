@@ -24,8 +24,10 @@ from ..exceptions import (
 from ._common import (
     VALID_CONSENT_FEATURE_TYPES,
     _coerce_positive_id,
+    _extract_status_code,
     _handle_api_errors,
     _is_legacy_garth_tokenstore,
+    _is_retryable,
     _looks_like_json,
     _validate_consent_locale,
     _validate_consent_type_id,
@@ -36,6 +38,11 @@ from ._common import (
 if TYPE_CHECKING:
     from ..typed import TypedGarmin
     from . import Garmin
+
+
+# How long a timezone lookup that failed on a network or server error is left
+# alone before it is tried again, so an outage doesn't slow down every call.
+_TIME_ZONE_RETRY_SECONDS = 60.0
 
 
 def _profile_fetch_error(exc: Exception, what: str, final: bool) -> Exception | None:
@@ -461,6 +468,9 @@ class GarminBase:
         # lazily by get_user_timezone(); None until then or when unavailable.
         self.time_zone: str | None = None
         self._time_zone_loaded = False
+        # After a lookup failed on a transient error: when to try again
+        # (monotonic seconds); 0.0 means no such failure.
+        self._time_zone_retry_at = 0.0
         # Bumped on every profile load and logout, so per-account caches can
         # tell sessions apart even when two accounts have no display name.
         self._session_generation = 0
@@ -755,6 +765,7 @@ class GarminBase:
         # again lazily) and any per-account caches.
         self.time_zone = None
         self._time_zone_loaded = False
+        self._time_zone_retry_at = 0.0
         self._session_generation += 1
 
     def _token_state(self) -> tuple[Any, ...]:
@@ -805,6 +816,7 @@ class GarminBase:
         self.profile_id = None
         self.time_zone = None
         self._time_zone_loaded = False
+        self._time_zone_retry_at = 0.0
         self._session_generation += 1
 
     def _load_profile_and_settings(self) -> None:
@@ -928,21 +940,37 @@ class GarminBase:
         once from the personal-information endpoint and cached on
         ``self.time_zone``. Returns None when it cannot be determined (not
         logged in, or the endpoint is unavailable); callers then fall back to
-        the machine's local timezone.
+        the machine's local timezone. A lookup that fails on a network error,
+        a 5xx or a 429 is tried again after a minute; other failures are
+        final until the next login.
         """
         if self.time_zone or self._time_zone_loaded:
             return self.time_zone
         if not self.display_name:
             return None
-        self._time_zone_loaded = True
-        try:
-            info = self.client.connectapi(
-                f"{self.garmin_connect_personal_information_url}/"
-                f"{self._require_display_name()}"
-            )
-        except Exception as e:  # best effort, never block callers
-            logger.debug("Could not fetch user timezone: %s", e)
+        if time.monotonic() < self._time_zone_retry_at:
             return None
+        url = (
+            f"{self.garmin_connect_personal_information_url}/"
+            f"{self._require_display_name()}"
+        )
+        try:
+            try:
+                info = self.client.connectapi(url)
+            except Exception as e:
+                # A dropped connection or a 5xx is often gone right away. Not
+                # after a timeout: that would double the wait.
+                if not _is_retryable(e) or isinstance(e, requests.Timeout):
+                    raise
+                info = self.client.connectapi(url)
+        except Exception as e:  # best effort, never block callers
+            logger.debug("Could not fetch user timezone: %s", type(e).__name__)
+            if _is_retryable(e) or _extract_status_code(e) == 429:
+                self._time_zone_retry_at = time.monotonic() + _TIME_ZONE_RETRY_SECONDS
+            else:
+                self._time_zone_loaded = True
+            return None
+        self._time_zone_loaded = True
         tz = info.get("timeZone") if isinstance(info, dict) else None
         self.time_zone = tz if isinstance(tz, str) and tz else None
         return self.time_zone
@@ -957,6 +985,21 @@ class GarminBase:
                 logger.debug("Unknown timezone %r; using machine local time", name)
         local = datetime.now().astimezone().tzinfo
         return local if local is not None else UTC
+
+    def _profile_tzinfo(self) -> tzinfo:
+        """Return the user's timezone for a write that sends it to Garmin.
+
+        Like :meth:`_user_tzinfo`, but raises when the timezone could not be
+        read because of a network or server error: the machine's timezone
+        would then be saved as if it were the user's.
+        """
+        tz = self._user_tzinfo()
+        if self.time_zone is None and self._time_zone_retry_at:
+            raise GarminConnectConnectionError(
+                "Could not read the timezone of your Garmin profile, which this "
+                "request needs; nothing was sent. Try again in a minute."
+            )
+        return tz
 
     def _localize(self, dt: datetime) -> datetime:
         """Attach the user's timezone to a naive datetime; keep aware ones as-is."""
