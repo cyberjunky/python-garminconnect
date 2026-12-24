@@ -11,7 +11,7 @@ page.
 
 ### Added
 
-- **An activity's privacy can be set**: new `set_activity_privacy(activity_id, privacy)` sets who can see an activity: `private` (only you), `subscribers` (your connections), `groups` (your connections and groups) or `public` (everyone), the web app's four choices. Other values raise `ValueError` and nothing is sent. In `demo.py`.
+- **An activity's privacy can be set**: new `set_activity_privacy(activity_id, privacy)` sets who can see an activity: `private` (only you), `subscribers` (your connections), `groups` (your connections and groups) or `public` (everyone), the web app's four choices. Other values raise `ValueError` and nothing is sent. In `demo.py`. (#528)
 
 ## [0.3.23] - 2026-12-24
 
