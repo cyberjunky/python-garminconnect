@@ -29,7 +29,7 @@ page.
 
 ### Fixed
 
-- **List filters no longer split a single string into letters**: `get_available_metrics(activity_types="running")`, `get_gear_list(gear_statuses="active")` and `get_workouts(sport_type_keys="running")` sent one filter per character (`r`, `u`, `n`, ...). They now raise `ValueError` for a bare string, as `search_courses()` already does for `course_types`.
+- **List filters no longer split a single string into letters**: `get_available_metrics(activity_types="running")`, `get_gear_list(gear_statuses="active")` and `get_workouts(sport_type_keys="running")` sent one filter per character (`r`, `u`, `n`, ...). They now raise `ValueError` for a bare string, as `search_courses()` already does for `course_types`. (#526)
 
 - **Wellness stats no longer round or accept bad metric ids**: `get_weekly_wellness_stats()` and `get_monthly_wellness_stats()` sent `int()` of each `metric_ids` entry, so `60.9` became `60`, `True` became `1`, and `0` or negative ids were sent. They now raise `ValueError` for these and send nothing. (#525)
 
