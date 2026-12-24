@@ -406,6 +406,64 @@ def test_delete_gear_uses_v2_endpoint(monkeypatch):
     assert seen["url"] == f"/gear-service/gear/v2/{_GEAR_UUID}"
 
 
+# Made-up uuid with letters, so that upper and lower case differ.
+_GEAR_HEX_UUID = "abcdef01-2345-4678-9abc-def012345678"
+_GEAR_UUID_FORMS = pytest.mark.parametrize(
+    "gear_uuid",
+    [
+        _GEAR_HEX_UUID,
+        _GEAR_HEX_UUID.replace("-", ""),
+        _GEAR_HEX_UUID.upper(),
+        _GEAR_HEX_UUID.replace("-", "").upper(),
+    ],
+    ids=["dashed", "undashed", "dashed-upper", "undashed-upper"],
+)
+
+
+@_GEAR_UUID_FORMS
+@pytest.mark.parametrize(
+    ("method", "args", "kwargs", "expected"),
+    [
+        ("get_gear_details", (), {}, [("GET", "")]),
+        ("set_gear_status", ("RETIRED",), {}, [("PUT", "/status/RETIRED")]),
+        ("update_gear", (), {"notes": "x"}, [("GET", ""), ("PUT", ""), ("GET", "")]),
+        ("delete_gear", (), {}, [("DELETE", "")]),
+    ],
+)
+def test_gear_v2_methods_send_dashed_lower_case_uuid(
+    api, monkeypatch, gear_uuid, method, args, kwargs, expected
+):
+    # The v2 endpoints answer 404 for the undashed uuids that get_gear returns.
+    g, rec = api
+    rec.result = {**_GEAR, "uuid": _GEAR_HEX_UUID}
+
+    class R:
+        status_code = 204
+        content = b""
+
+    def record(verb):
+        def send(_kind, url, **kw):
+            rec.calls.append((verb, url, kw))
+            return R()
+
+        return send
+
+    monkeypatch.setattr(g.client, "put", record("PUT"))
+    monkeypatch.setattr(g.client, "delete", record("DELETE"))
+    getattr(g, method)(gear_uuid, *args, **kwargs)
+    base = f"/gear-service/gear/v2/{_GEAR_HEX_UUID}"
+    assert [(verb, url) for verb, url, _ in rec.calls] == [
+        (verb, base + suffix) for verb, suffix in expected
+    ]
+
+
+@_GEAR_UUID_FORMS
+def test_legacy_gear_call_sends_uuid_as_given(api, gear_uuid):
+    g, rec = api
+    g.get_gear_stats(gear_uuid)
+    assert _last(rec)[1] == f"/gear-service/gear/stats/{gear_uuid}"
+
+
 class _Resp:
     def __init__(self, body=None, status=200):
         self.status_code = status
