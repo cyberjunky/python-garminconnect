@@ -87,6 +87,9 @@ VALID_DAILY_STATS_TYPES = frozenset({"STEPS", "PUSHES", "CALORIES"})
 VALID_PROGRESS_SUMMARY_AGGREGATIONS = frozenset(
     {"lifetime", "daily", "weekly", "monthly", "yearly"}
 )
+# Who can see an activity (accessControlRuleDTO.typeKey): only you, connections,
+# connections and groups, everyone
+VALID_ACTIVITY_PRIVACY = frozenset({"private", "subscribers", "groups", "public"})
 # Aggregations of fitnessstats/activity/exercises/{aggregation}/{activityType}
 VALID_EXERCISE_STATS_AGGREGATIONS = frozenset({"daily", "monthly"})
 

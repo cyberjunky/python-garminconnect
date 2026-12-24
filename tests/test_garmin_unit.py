@@ -3291,6 +3291,7 @@ class TestIdentifierValidation:
         [
             ("set_activity_name", (MALICIOUS, "title")),
             ("set_activity_type", (MALICIOUS, 2, "RUNNING", 1)),
+            ("set_activity_privacy", (MALICIOUS, "private")),
             ("set_activity_description", (MALICIOUS, "desc")),
             ("download_activity", (MALICIOUS,)),
             ("get_gear_defaults", (MALICIOUS,)),
