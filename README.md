@@ -68,7 +68,7 @@ Make your selection:
 - **System & Export**: 5 methods (reporting, logout, GraphQL, health snapshot download)
 - **Training Plans & Calendar**: 29 methods (calendar weeks/years/events, upcoming and primary race events, active plans and plan tasks, plans, plan by ID, typed strength workout uploads including timed sets, exercise catalog search, in-place workout editing, push to device, workout scheduling management, schedule summary and export, strength benchmarks: set and delete)
 - **Golf**: 5 methods (scorecard summary, scorecard detail, shot data, club stats, user stats)
-- **Activity Editing**: 3 methods (set activity description, set strength-activity exercise sets)
+- **Activity Editing**: 4 methods (set activity description, set strength-activity exercise sets, rename an activity, set who can see an activity)
 - **Activity Details & Courses**: 37 methods (laps, rounds, step/jump/swim details, map and polyline, full-resolution track, time in gear, stamina zones, Connect IQ fields, linked workouts, FIT sport to activity type, activity search, courses, multi-day activities: list, details, activities, map, elevation, notes and stats)
 - **Dogs**: 12 methods (dog profiles, breeds, stats, create/edit/retire/delete, photo upload, dogs on activities)
 - **Nutrition**: 44 methods (food search and logs, meals, nutrition settings and goals, reference data)
