@@ -89,6 +89,43 @@ def test_calendar_week_rejects_bad_first_day(api):
         g.get_calendar_week("2026-10-16", first_day_of_week=7)
 
 
+def test_progress_summary_defaults_to_lifetime(api):
+    g, rec = api
+    g.get_progress_summary_between_dates("2026-09-01", "2026-10-16")
+    _, path, kw = _last(rec)
+    assert path == "/fitnessstats-service/activity"
+    assert kw["params"] == {
+        "startDate": "2026-09-01",
+        "endDate": "2026-10-16",
+        "aggregation": "lifetime",
+        "groupByParentActivityType": "true",
+        "metric": "distance",
+    }
+
+
+@pytest.mark.parametrize(
+    "aggregation", ["lifetime", "daily", "weekly", "monthly", "yearly"]
+)
+def test_progress_summary_sends_aggregation(api, aggregation):
+    g, rec = api
+    g.get_progress_summary_between_dates(
+        "2026-09-01", "2026-10-16", "duration", False, aggregation
+    )
+    params = _last(rec)[2]["params"]
+    assert params["aggregation"] == aggregation
+    assert params["metric"] == "duration"
+    assert params["groupByParentActivityType"] == "false"
+
+
+def test_progress_summary_rejects_unknown_aggregation(api):
+    g, rec = api
+    with pytest.raises(ValueError, match="aggregation must be one of"):
+        g.get_progress_summary_between_dates(
+            "2026-09-01", "2026-10-16", aggregation="hourly"
+        )
+    assert rec.calls == []
+
+
 def test_search_activities_lowercases_bools_and_validates_dates(api):
     g, rec = api
     g.search_activities(
@@ -107,6 +144,24 @@ def test_search_activities_lowercases_bools_and_validates_dates(api):
         g.search_activities(startDate="01-01-2026")
     with pytest.raises(ValueError):
         g.search_activities(**{"bad key": 1})
+
+
+@pytest.mark.parametrize("aggregation", ["daily", "weekly"])
+def test_heat_altitude_acclimation_range_url(api, aggregation):
+    g, rec = api
+    g.get_heat_altitude_acclimation_range("2026-09-01", "2026-10-16", aggregation)
+    assert _last(rec)[1] == (
+        "/metrics-service/metrics/heataltitudeacclimation/"
+        f"{aggregation}/2026-09-01/2026-10-16"
+    )
+
+
+def test_heat_altitude_acclimation_range_rejects_monthly(api):
+    # Garmin answers 404 for monthly, unlike for the max metrics.
+    g, rec = api
+    with pytest.raises(ValueError, match="'daily' or 'weekly'"):
+        g.get_heat_altitude_acclimation_range("2026-09-01", "2026-10-16", "monthly")
+    assert rec.calls == []
 
 
 def test_max_metrics_range_aggregation_and_sport(api):
@@ -162,6 +217,41 @@ def test_get_workouts_filters(api):
     }
     with pytest.raises(ValueError):
         g.get_workouts(order_by="RANDOM")
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "kwargs"),
+    [
+        (
+            "get_available_metrics",
+            ("2026-10-01", "2026-10-16"),
+            {"activity_types": "running"},
+        ),
+        ("get_gear_list", (), {"gear_statuses": "active"}),
+        ("get_workouts", (), {"sport_type_keys": "running"}),
+    ],
+)
+def test_list_filters_reject_a_bare_string(api, method, args, kwargs):
+    g, rec = api
+    with pytest.raises(ValueError, match="must be a list"):
+        getattr(g, method)(*args, **kwargs)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
+    "method", ["get_weekly_wellness_stats", "get_monthly_wellness_stats"]
+)
+def test_wellness_stats_metric_ids(api, method):
+    g, rec = api
+    getattr(g, method)("2026-10-05", "2026-10-12", metric_ids=[60, "61"])
+    assert _last(rec)[2]["params"]["metricId"] == [60, 61]
+    getattr(g, method)("2026-10-05", "2026-10-12")
+    assert _last(rec)[2]["params"]["metricId"] == [60]
+    calls = len(rec.calls)
+    for bad in ([60.9], [True], [0], [-5]):
+        with pytest.raises(ValueError, match="metric_ids"):
+            getattr(g, method)("2026-10-05", "2026-10-12", metric_ids=bad)
+    assert len(rec.calls) == calls
 
 
 def test_training_plans_params_only_when_given(api):

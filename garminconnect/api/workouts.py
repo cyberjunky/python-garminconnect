@@ -76,6 +76,8 @@ class WorkoutsMixin(GarminBase):
             if order_seq not in {"ASC", "DESC"}:
                 raise ValueError("order_seq must be 'ASC' or 'DESC'")
             params["orderSeq"] = order_seq
+        if isinstance(sport_type_keys, str):
+            raise ValueError("sport_type_keys must be a list of sport type keys")
         if sport_type_keys:
             params["sportTypeKey"] = [str(k).strip().lower() for k in sport_type_keys]
         return self.connectapi(url, params=params)
