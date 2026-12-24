@@ -1,6 +1,7 @@
 """Gear (shoes, bikes, ...) and its link to activities."""
 
 from typing import Any
+from uuid import UUID
 
 from ..exceptions import GarminConnectConnectionError
 from ._common import (
@@ -32,6 +33,14 @@ _GEAR_EDITABLE_FIELDS = frozenset(
         "associatedActivityTypes",
     }
 )
+
+
+def _dashed_gear_uuid(gear_uuid: str) -> str:
+    """Return a gear uuid in the dashed, lower-case form gear-service v2 needs.
+
+    v2 answers 404 for the undashed uuids that ``get_gear`` returns.
+    """
+    return str(UUID(_validate_uuid(gear_uuid, "gear_uuid")))
 
 
 def _gear_distance_meters(max_usage_distance_km: float) -> int:
@@ -336,8 +345,8 @@ class GearMixin(GarminBase):
         """Return the user's gear from the v2 endpoint the web app uses.
 
         GET /gear-service/gear/v2/list?start&limit[&gearStatuses][&gearType]
-        [&sortOrder]. Entries carry a dashed ``uuid`` for the other v2 calls
-        (``get_gear`` returns the legacy undashed uuids).
+        [&sortOrder]. Entries carry a dashed ``uuid`` (``get_gear`` returns
+        undashed ones); the other v2 gear methods take either form.
         """
         start = _validate_non_negative_integer(start, "start")
         limit = _validate_positive_integer(limit, "limit")
@@ -353,11 +362,12 @@ class GearMixin(GarminBase):
         return self.connectapi(url, params=params)
 
     def get_gear_details(self, gear_uuid: str) -> dict[str, Any]:
-        """Return one piece of gear (v2, dashed uuid).
+        """Return one piece of gear (v2).
 
-        GET /gear-service/gear/v2/{uuid}.
+        GET /gear-service/gear/v2/{uuid}. Takes the uuid from
+        :meth:`get_gear_list` or :meth:`get_gear`, with or without dashes.
         """
-        gear_uuid = _validate_uuid(gear_uuid, "gear_uuid")
+        gear_uuid = _dashed_gear_uuid(gear_uuid)
         url = f"{self.garmin_connect_gear_service_url}/gear/v2/{gear_uuid}"
         logger.debug("Requesting gear %s", gear_uuid)
         return self.connectapi(url)
@@ -366,8 +376,9 @@ class GearMixin(GarminBase):
         """Retire or re-activate gear.
 
         PUT /gear-service/gear/v2/{uuid}/status/{ACTIVE|RETIRED} with no body.
+        Takes the uuid with or without dashes.
         """
-        gear_uuid = _validate_uuid(gear_uuid, "gear_uuid")
+        gear_uuid = _dashed_gear_uuid(gear_uuid)
         status = status.strip().upper()
         if status not in {"ACTIVE", "RETIRED"}:
             raise ValueError("status must be 'ACTIVE' or 'RETIRED'")
@@ -403,14 +414,14 @@ class GearMixin(GarminBase):
         in Garmin Connect.
 
         Args:
-            gear_uuid: dashed uuid from :meth:`get_gear_list` /
-                :meth:`get_gear_details`.
+            gear_uuid: uuid from :meth:`get_gear_list` or :meth:`get_gear`,
+                with or without dashes.
             activity_type_keys: lowercase activity type keys (e.g.
                 ``["running"]``) this gear is the default for; replaces the
                 current association list.
 
         """
-        gear_uuid = _validate_uuid(gear_uuid, "gear_uuid")
+        gear_uuid = _dashed_gear_uuid(gear_uuid)
         current = self.get_gear_details(gear_uuid)
         if not isinstance(current, dict) or not current:
             raise GarminConnectConnectionError(f"Gear {gear_uuid} not found")
@@ -459,8 +470,9 @@ class GearMixin(GarminBase):
         """Delete a piece of gear.
 
         DELETE /gear-service/gear/v2/{uuid} (the web app's "Delete gear").
+        Takes the uuid with or without dashes.
         """
-        gear_uuid = _validate_uuid(gear_uuid, "gear_uuid")
+        gear_uuid = _dashed_gear_uuid(gear_uuid)
         url = f"{self.garmin_connect_gear_service_url}/gear/v2/{gear_uuid}"
         logger.debug("Deleting gear %s", gear_uuid)
         return self._json_or_none(self.client.delete("connectapi", url))
