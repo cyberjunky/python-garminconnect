@@ -1001,6 +1001,13 @@ class ActivitiesMixin(GarminBase):
         """Return the encoded track polyline of an activity (``gPolyline``).
 
         GET /activity-service/activity/polyline/{activityId}.
+        ``gPolyline.encodedSamples`` is the track in Google's encoded polyline
+        format with 5 decimals, which most map libraries can decode. It is a
+        simplified track without times, and a much smaller answer than
+        :meth:`get_activity_details`. Use
+        :meth:`get_activity_polyline_full_resolution` for every point.
+        ``gPolyline`` also has the start, the end and the bounds of the track.
+        Its ``numberOfPoints`` can differ from the number of decoded points.
         """
         activity_id = str(_coerce_positive_id(activity_id, "activity_id"))
         url = f"{self.garmin_connect_activity}/polyline/{activity_id}"
