@@ -472,6 +472,12 @@ def test_update_gear_puts_full_object_with_changes(monkeypatch):
     assert sent["json"]["maxUsageDistanceMeters"] == 700000
     assert sent["json"]["associatedActivityTypes"] == _GEAR["associatedActivityTypes"]
     assert result["uuid"] == _GEAR_UUID  # re-read after the PUT
+    # Garmin answers 400 to an empty string; null clears the note.
+    g.update_gear(_GEAR_UUID, notes="")
+    assert sent["json"]["notes"] is None
+    # Without the argument, the note stays as it is.
+    g.update_gear(_GEAR_UUID, name="New name")
+    assert sent["json"]["notes"] == "Old note"
     with pytest.raises(ValueError):
         g.update_gear(_GEAR_UUID, name="   ")
     with pytest.raises(ValueError):
