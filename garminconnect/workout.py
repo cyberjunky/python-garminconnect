@@ -444,12 +444,16 @@ IntensityTarget = _RangeTarget | _ZoneTarget
 
 def pace_to_mps(minutes: int, seconds: int, units: Literal["km", "mi"]) -> float:
     """Convert a pace from min:sec/km or min:sec/mi to m/s."""
+    if units not in ("km", "mi"):
+        raise ValueError(f"units must be 'km' or 'mi', got: {units!r}")
     to_meters = 1609.344 if units == "mi" else 1000
     return to_meters / (minutes * 60 + seconds)
 
 
 def speed_to_mps(speed: float, units: Literal["kph", "mph"]) -> float:
     """Convert a speed from kph or mph to m/s."""
+    if units not in ("kph", "mph"):
+        raise ValueError(f"units must be 'kph' or 'mph', got: {units!r}")
     to_meters = 1609.344 if units == "mph" else 1000
     return speed * to_meters / 3600
 

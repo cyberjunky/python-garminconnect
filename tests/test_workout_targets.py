@@ -176,6 +176,18 @@ def test_speed_to_mps():
     assert speed_to_mps(10.0, "mph") == pytest.approx(4.4704)
 
 
+@pytest.mark.parametrize("units", ["MI", "miles", "m", ""])
+def test_pace_to_mps_rejects_unknown_units(units):
+    with pytest.raises(ValueError, match="units"):
+        pace_to_mps(8, 0, units)
+
+
+@pytest.mark.parametrize("units", ["MPH", "kmh", "km", ""])
+def test_speed_to_mps_rejects_unknown_units(units):
+    with pytest.raises(ValueError, match="units"):
+        speed_to_mps(10.0, units)
+
+
 def test_targets_survive_workout_serialization():
     """Targets end up in the upload payload of a full workout."""
     workout = CyclingWorkout(
