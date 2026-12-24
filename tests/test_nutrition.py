@@ -978,7 +978,7 @@ def _sent_nutrients(client):
 
 
 def test_nutrient_goals_change_one_goal_and_keep_the_rest(napi):
-    g, rec, client = napi
+    g, _rec, client = napi
     g.update_nutrient_goals("2026-12-04", goals={"fiber": 35})
     block, sent = _sent_nutrients(client)
     body = client.calls[-1][2]["json"]
