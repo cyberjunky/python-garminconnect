@@ -80,7 +80,7 @@ class _ClientState:
     ) -> None:
         raise NotImplementedError
 
-    def _refresh_session(self) -> None:
+    def _refresh_session(self, *, raise_on_rejection: bool = False) -> None:
         raise NotImplementedError
 
     def _verify_token(self) -> bool:

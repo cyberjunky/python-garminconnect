@@ -836,6 +836,14 @@ g.logout()  # clears in-memory auth + cached tokens (uses GARMINTOKENS)
 g.logout(tokenstore)  # or pass an explicit path
 ```
 
+**One tokenstore per process:** Garmin issues a new refresh token on every
+refresh, after which the old one can be refused. Two programs that run at the same time with
+the same tokenstore (say, a long-running server and a cron job) therefore end
+up refreshing each other's tokens away. Give each its own tokenstore, and log
+in once for each. If Garmin rejects a refresh, API calls raise
+`GarminConnectAuthenticationError`; call `login(tokenstore)` again to load
+tokens saved by another process, or log in with your credentials.
+
 `logout()` removes only the local `garmin_tokens.json` file and preserves its
 directory and unrelated files. It does **not** revoke a token that has already
 been issued by Garmin. Revoke account access from Garmin's account/security
