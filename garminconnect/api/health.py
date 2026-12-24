@@ -1412,7 +1412,7 @@ class HealthMixin(GarminBase):
         params: dict[str, Any] = {
             "fromWeekStartDate": start,
             "untilWeekStartDate": end,
-            "metricId": [int(m) for m in (metric_ids or [60])],
+            "metricId": _validate_id_list(metric_ids or [60], "metric_ids"),
             "grpParentActType": "false",
         }
         logger.debug("Requesting weekly wellness stats")
@@ -1435,7 +1435,7 @@ class HealthMixin(GarminBase):
         params: dict[str, Any] = {
             "fromMonthStartDate": start,
             "untilMonthStartDate": end,
-            "metricId": [int(m) for m in (metric_ids or [60])],
+            "metricId": _validate_id_list(metric_ids or [60], "metric_ids"),
             "grpParentActType": "false",
         }
         logger.debug("Requesting monthly wellness stats")
