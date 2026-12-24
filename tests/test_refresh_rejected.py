@@ -172,10 +172,19 @@ def test_verify_token_counts_a_rejected_refresh_as_rejection():
 
 
 def test_verify_token_keeps_token_when_refresh_fails_transiently():
+    """A 401, then a 5xx from the token endpoint: not a rejection, so the
+    request is retried and the token is kept when the retry works."""
     c = _client()
     with (
         patch.object(c, "_token_expires_soon", return_value=False),
-        patch.object(c, "_http_post", return_value=_TokenResp(503)),
-        patch.object(c._api_session, "request", return_value=_api_resp(503)),
+        patch.object(c, "_http_post", return_value=_TokenResp(503)) as refresh,
+        patch.object(
+            c._api_session,
+            "request",
+            side_effect=[_api_resp(401), _api_resp(200, {"displayName": "x"})],
+        ) as api,
     ):
         assert c._verify_token() is True
+    assert refresh.call_count == 1
+    assert api.call_count == 2
+    assert c.di_token == "old-access"
