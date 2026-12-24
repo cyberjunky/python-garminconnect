@@ -29,6 +29,8 @@ page.
 
 ### Fixed
 
+- **List filters no longer split a single string into letters**: `get_available_metrics(activity_types="running")`, `get_gear_list(gear_statuses="active")` and `get_workouts(sport_type_keys="running")` sent one filter per character (`r`, `u`, `n`, ...). They now raise `ValueError` for a bare string, as `search_courses()` already does for `course_types`. (#526)
+
 - **Wellness stats no longer round or accept bad metric ids**: `get_weekly_wellness_stats()` and `get_monthly_wellness_stats()` sent `int()` of each `metric_ids` entry, so `60.9` became `60`, `True` became `1`, and `0` or negative ids were sent. They now raise `ValueError` for these and send nothing. (#525)
 
 - **Saving tokens no longer locks down an unrelated directory**: writing the token file always set its directory to owner-only (0700), so `login("tokens.json")` did that to the current directory, and a root process saving to `/tmp/tokens.json` did it to `/tmp`. Now only a directory the library creates, or one that holds nothing but token files, is made owner-only. The token file itself is still always readable by its owner only, and saving it where every user can write logs a warning.

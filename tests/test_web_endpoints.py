@@ -220,6 +220,25 @@ def test_get_workouts_filters(api):
 
 
 @pytest.mark.parametrize(
+    ("method", "args", "kwargs"),
+    [
+        (
+            "get_available_metrics",
+            ("2026-10-01", "2026-10-16"),
+            {"activity_types": "running"},
+        ),
+        ("get_gear_list", (), {"gear_statuses": "active"}),
+        ("get_workouts", (), {"sport_type_keys": "running"}),
+    ],
+)
+def test_list_filters_reject_a_bare_string(api, method, args, kwargs):
+    g, rec = api
+    with pytest.raises(ValueError, match="must be a list"):
+        getattr(g, method)(*args, **kwargs)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize(
     "method", ["get_weekly_wellness_stats", "get_monthly_wellness_stats"]
 )
 def test_wellness_stats_metric_ids(api, method):
