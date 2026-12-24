@@ -49,6 +49,9 @@ def _profile_fetch_error(exc: Exception, what: str, final: bool) -> Exception | 
     Anything else is transient: ``None`` (retry) until the final attempt,
     then a connection error.
     """
+    if isinstance(exc, GarminConnectAuthenticationError):
+        # The transport could not refresh a rejected token.
+        return GarminConnectAuthenticationError(f"Failed to retrieve {what}: {exc}")
     status = getattr(getattr(exc, "response", None), "status_code", None)
     if status in (401, 403):
         return GarminConnectAuthenticationError(
@@ -864,6 +867,9 @@ class GarminBase:
         if not self.display_name:
             try:
                 self._load_social_profile()
+            except GarminConnectAuthenticationError:
+                # Keep the type: callers re-authenticate on it.
+                raise
             except Exception as e:
                 raise GarminConnectConnectionError(
                     "Could not load the Garmin social profile, so the display "

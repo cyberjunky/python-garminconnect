@@ -223,6 +223,7 @@ class ApiTransportMixin(_ClientState):
             kwargs["timeout"] = 15
 
         headers = self.get_api_headers()
+        sent_auth = headers.get("Authorization")
         custom_headers = kwargs.pop("headers", {})
         headers.update(custom_headers)
 
@@ -235,7 +236,10 @@ class ApiTransportMixin(_ClientState):
 
         if resp.status_code == 401:
             with self._token_lock:
-                self._refresh_session()
+                # Another thread may have refreshed while this request was in
+                # flight; then the 401 is about the old token, so just retry.
+                if not self.di_token or sent_auth == f"Bearer {self.di_token}":
+                    self._refresh_session(raise_on_rejection=True)
             if file_positions is not None and _restore_file_positions(file_positions):
                 headers = self.get_api_headers()
                 headers.update(custom_headers)
