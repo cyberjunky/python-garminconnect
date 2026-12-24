@@ -15,6 +15,7 @@ from ..exceptions import (
 from ._common import (
     MAX_ACTIVITY_LIMIT,
     MAX_PAGINATED_REQUESTS,
+    VALID_PROGRESS_SUMMARY_AGGREGATIONS,
     VALID_STAMINA_ZONE_METRICS,
     _coerce_positive_id,
     _validate_choice,
@@ -482,22 +483,39 @@ class ActivitiesMixin(GarminBase):
         enddate: str,
         metric: str = "distance",
         groupbyactivities: bool = True,
-    ) -> dict[str, Any]:
+        aggregation: str = "lifetime",
+    ) -> list[dict[str, Any]]:
         """Return progress totals (distance, duration, ...) between two dates.
+
+        GET /fitnessstats-service/activity?startDate&endDate&aggregation
+        &groupByParentActivityType&metric. Distance and elevation gain are
+        in centimeters, duration and moving duration in milliseconds, unlike
+        the meters and seconds of the activity list.
+
         :param startdate: String in the format YYYY-MM-DD
         :param enddate: String in the format YYYY-MM-DD
         :param metric: metric to be calculated in the summary:
             "elevationGain", "duration", "distance", "movingDuration"
-        :param groupbyactivities: group the summary by activity type
-        :return: list of JSON activities with their aggregated progress summary.
+        :param groupbyactivities: group the summary by activity type; False
+            puts everything in one group, "all"
+        :param aggregation: "lifetime" (default) for one total over the whole
+            range, or "daily", "weekly", "monthly" or "yearly" for one entry
+            per period. Weekly entries are dated with their Monday; periods
+            without an activity can be missing.
+        :return: list of entries with their aggregated progress summary. When
+            grouped by activity type, an entry's ``countOfActivities`` is not
+            the total: add up the ``count`` of each group in ``stats`` instead.
         """
+        aggregation = _validate_choice(
+            aggregation, VALID_PROGRESS_SUMMARY_AGGREGATIONS, "aggregation"
+        )
         url = self.garmin_connect_fitnessstats
         startdate = _validate_date_format(startdate, "startdate")
         enddate = _validate_date_format(enddate, "enddate")
         params = {
             "startDate": startdate,
             "endDate": enddate,
-            "aggregation": "lifetime",
+            "aggregation": aggregation,
             # Garmin's own client serializes booleans lowercase
             "groupByParentActivityType": str(bool(groupbyactivities)).lower(),
             "metric": metric,

@@ -79,7 +79,7 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `delete_personal_record_candidate(candidate_id)` | `DELETE /personalrecord-service/personalrecordcandidate/v2/{candidateId}` | The web app's "Discard". 204. | yes |
 | `delete_personal_record(record_id)` | `DELETE /personalrecord-service/personalrecord/v2/{personalRecordId}` | The web app's "Remove". 204. A record accepted from a candidate does not return as a candidate. | yes |
 | `set_personal_record_type_visible(type_id, visible)` | `PUT /personalrecord-service/personalrecordtype/{typeId}` with the type and `visible` changed | The web app's "Customize". Returns the type. | yes |
-| `get_progress_summary_between_dates(...)` | `GET /fitnessstats-service/activity?...&groupByParentActivityType=true\|false` | Existing method; the boolean is now sent lowercase like the web app. | yes |
+| `get_progress_summary_between_dates(startdate, enddate, metric="distance", groupbyactivities=True, aggregation="lifetime")` | `GET /fitnessstats-service/activity?startDate&endDate&aggregation={lifetime\|daily\|weekly\|monthly\|yearly}&groupByParentActivityType=true\|false&metric` | Existing method; `aggregation` is new and optional. A list of entries; distance and elevation gain in centimeters, durations in milliseconds. Ungrouped, `stats` has one group, `all`. Grouped, `countOfActivities` is not the total; add up the `count` of each group. | yes |
 
 ## Daily statistics (`usersummary-service`)
 
