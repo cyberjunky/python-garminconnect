@@ -195,3 +195,29 @@ def test_dump_tightens_directory_with_only_token_files(tmp_path):
         (token_dir / name).write_text("{}")
     _make_client().dump(str(token_dir))
     assert _mode(token_dir) == 0o700, oct(_mode(token_dir))
+
+
+def test_dump_other_name_next_to_default_token_file(tmp_path):
+    """garmin_tokens.json is a token file whatever the target is called."""
+    token_dir = tmp_path / "tokens"
+    token_dir.mkdir()
+    token_dir.chmod(0o755)
+    (token_dir / "garmin_tokens.json").write_text("{}")
+    _make_client().dump(str(token_dir / "backup.json"))
+    assert _mode(token_dir) == 0o700, oct(_mode(token_dir))
+
+
+@pytest.mark.parametrize(
+    ("mode", "warns"),
+    [(0o777, True), (0o1777, False), (0o775, False), (0o755, False)],
+    ids=["world-writable", "sticky", "group-writable", "normal"],
+)
+def test_dump_warns_when_others_can_replace_the_token_file(tmp_path, mode, warns):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "app.py").write_text("x")
+    shared.chmod(mode)
+    with patch("garminconnect.client.tokens._LOGGER.warning") as warning:
+        _make_client().dump(str(shared / "tokens.json"))
+    assert _mode(shared) == mode
+    assert warning.called is warns
