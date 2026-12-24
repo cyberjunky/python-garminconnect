@@ -137,7 +137,7 @@ def test_search_with_every_filter(api: Api):
     g, reads = api
     g.search_courses(
         **_BOX,
-        size=5,
+        limit=5,
         start=10,
         course_types=["running", "road_biking"],
         min_distance=10000,
@@ -175,8 +175,8 @@ def test_search_leaves_out_start_zero_and_empty_types(api: Api):
         {"north": True},
         {"north": 52.0, "south": 52.0},
         {"north": 52.0, "south": 53.0},
-        {"size": 0},
-        {"size": 2.5},
+        {"limit": 0},
+        {"limit": 2.5},
         {"start": -1},
         {"min_distance": -1},
         {"max_ascent": float("inf")},
