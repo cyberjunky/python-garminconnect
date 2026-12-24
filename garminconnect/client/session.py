@@ -187,9 +187,14 @@ class SessionMixin(_ClientState):
             # embeds that URL in its exception text. Neither the raw text nor
             # the exception chain (``from e``) may reach logs or callers, so
             # re-raise a redacted error with the chain suppressed.
-            raise GarminConnectConnectionError(
-                f"JWT_WEB ticket consumption failed: {_sanitize_exception_text(e)}"
-            ) from None
+            reason = f"JWT_WEB ticket consumption failed: {_sanitize_exception_text(e)}"
+            if outage is not None:
+                # Both ways to get a token are down, for every strategy.
+                raise _LoginInterruptedError(
+                    "Garmin accepted the login, but its token service did not "
+                    f"issue a token ({outage}); try again later. {reason}"
+                ) from None
+            raise GarminConnectConnectionError(reason) from None
 
         jwt_web = _jwt_web_from_cookies(self.cs.cookies)
         if not jwt_web:
