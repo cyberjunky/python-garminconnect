@@ -7,6 +7,7 @@ import logging
 import math
 import os
 import secrets
+import stat
 import time
 from pathlib import Path
 from typing import Any
@@ -53,6 +54,50 @@ def token_file_path(path: str) -> Path:
     if token_path.is_dir() or token_path.suffix.casefold() != ".json":
         return token_path / "garmin_tokens.json"
     return token_path
+
+
+# Files written by this library, or by garth in versions before 0.3.
+_TOKEN_FILE_NAMES = frozenset(
+    {"garmin_tokens.json", "oauth1_token.json", "oauth2_token.json"}
+)
+
+
+def _is_dedicated_token_dir(directory: Path, token_file: Path) -> bool:
+    """Whether an existing directory holds nothing but token files.
+
+    Only such a directory may be made owner-only: the token file can also sit
+    in a project directory, a home directory or /tmp, where changing the mode
+    would lock out everyone else who uses it.
+    """
+    try:
+        if directory.stat().st_mode & stat.S_ISVTX:
+            return False  # sticky, so shared by design (/tmp), even when empty
+        names = _TOKEN_FILE_NAMES | {token_file.name}
+        return all(
+            not entry.is_dir()
+            and (
+                entry.name in names
+                # Leftovers of an interrupted dump().
+                or (
+                    entry.name.endswith(".tmp")
+                    and any(entry.name.startswith(f".{name}.") for name in names)
+                )
+            )
+            for entry in directory.iterdir()
+        )
+    except OSError:
+        return False
+
+
+def _others_can_replace_files(directory: Path) -> bool:
+    """Whether any local user can swap files here (world-writable, not sticky)."""
+    if os.name != "posix":
+        return False  # Windows reports made-up mode bits
+    try:
+        mode = directory.stat().st_mode
+    except OSError:
+        return False
+    return bool(mode & stat.S_IWOTH) and not mode & stat.S_ISVTX
 
 
 def _build_basic_auth(client_id: str) -> str:
@@ -127,9 +172,10 @@ class TokenStoreMixin(_ClientState):
         """Write tokens safely to disk with owner-only permissions.
 
         The token file contains the DI refresh token, which grants persistent
-        account access. It is written as 0o600 inside a 0o700 directory so a
-        permissive process umask can't leave it world-readable on a shared host
-        (GHSA-wjhr-76vg-2hvc).
+        account access. It is written as 0o600 so a permissive process umask
+        can't leave it world-readable on a shared host (GHSA-wjhr-76vg-2hvc).
+        Its directory is made 0o700 when it is created here or holds only
+        token files; a directory with other content keeps its mode.
 
         Writes to a sibling temporary file and atomically replaces the target so
         a concurrent reader never sees a truncated or partial token file.
@@ -139,11 +185,21 @@ class TokenStoreMixin(_ClientState):
         # (e.g. not torn across a concurrent refresh).
         with self._token_lock:
             payload = self.dumps()
-        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            p.parent.mkdir(mode=0o700, parents=True)
+            own_dir = True
+        except FileExistsError:
+            own_dir = _is_dedicated_token_dir(p.parent, p)
         # mkdir's mode is subject to umask and a no-op if the dir already
-        # exists; chmod enforces 0o700 unconditionally.
-        with contextlib.suppress(OSError):
-            p.parent.chmod(0o700)
+        # exists; chmod enforces 0o700 for a directory that is ours.
+        if own_dir:
+            with contextlib.suppress(OSError):
+                p.parent.chmod(0o700)
+        elif _others_can_replace_files(p.parent):
+            _LOGGER.warning(
+                "The token file is saved in a directory every user can write to, "
+                "so another user could replace it; use a directory of your own"
+            )
         # Open with O_CREAT|O_EXCL mode 0o600 (and O_NOFOLLOW where available)
         # instead of write_text, which would create the file under the umask
         # first. The temp name is unpredictable and O_EXCL is required (not

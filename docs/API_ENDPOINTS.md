@@ -29,7 +29,7 @@ clock.
 | `get_training_readiness_range(start, end)` | `GET /metrics-service/metrics/trainingreadiness/{start}/{end}` | Several entries per day are possible (`inputContext`). | yes |
 | `get_weekly_training_status(start, end)` | `GET /metrics-service/metrics/trainingstatus/weekly/{displayName}?fromCalendarDate&toCalendarDate` | Weekly load / status series of the Training Status page. | yes |
 | `get_heat_altitude_acclimation(cdate=None)` | `GET /metrics-service/metrics/heataltitudeacclimation/latest/{date}` | | yes |
-| `get_heat_altitude_acclimation_range(start, end, aggregation="daily")` | `GET /metrics-service/metrics/heataltitudeacclimation/{daily\|weekly\|monthly}/{start}/{end}` | | yes |
+| `get_heat_altitude_acclimation_range(start, end, aggregation="daily")` | `GET /metrics-service/metrics/heataltitudeacclimation/{daily\|weekly}/{start}/{end}` | No `monthly`: Garmin answers 404. | yes |
 | `get_cycling_ability(cdate=None)` | `GET /metrics-service/metrics/cycling-ability/latest?calendarDate=` | | yes |
 | `get_cycling_ability_range(start, end, aggregation="DAILY")` | `GET /metrics-service/metrics/cycling-ability?startDate&endDate&aggregation` | Returns `cyclingAbilitiesMap` keyed by date. | yes |
 | `get_running_economy(cdate=None)` | `GET /metrics-service/metrics/runningeconomy/latest/{date}` | Empty without a capable device. | yes (empty) |
@@ -79,7 +79,7 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `delete_personal_record_candidate(candidate_id)` | `DELETE /personalrecord-service/personalrecordcandidate/v2/{candidateId}` | The web app's "Discard". 204. | yes |
 | `delete_personal_record(record_id)` | `DELETE /personalrecord-service/personalrecord/v2/{personalRecordId}` | The web app's "Remove". 204. A record accepted from a candidate does not return as a candidate. | yes |
 | `set_personal_record_type_visible(type_id, visible)` | `PUT /personalrecord-service/personalrecordtype/{typeId}` with the type and `visible` changed | The web app's "Customize". Returns the type. | yes |
-| `get_progress_summary_between_dates(...)` | `GET /fitnessstats-service/activity?...&groupByParentActivityType=true\|false` | Existing method; the boolean is now sent lowercase like the web app. | yes |
+| `get_progress_summary_between_dates(startdate, enddate, metric="distance", groupbyactivities=True, aggregation="lifetime")` | `GET /fitnessstats-service/activity?startDate&endDate&aggregation={lifetime\|daily\|weekly\|monthly\|yearly}&groupByParentActivityType=true\|false&metric` | Existing method; `aggregation` is new and optional. A list of entries; distance and elevation gain in centimeters, durations in milliseconds. Ungrouped, `stats` has one group, `all`. Grouped, `countOfActivities` is not the total; add up the `count` of each group. | yes |
 
 ## Daily statistics (`usersummary-service`)
 

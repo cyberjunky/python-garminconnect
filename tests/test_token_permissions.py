@@ -159,3 +159,65 @@ def test_dump_does_not_reuse_predictable_tmp_name(tmp_path):
         assert not list(token_dir.glob(".*.tmp"))
     finally:
         os.close(fd)
+
+
+@pytest.mark.parametrize("name", ["tokens.json", ""], ids=["file", "directory"])
+def test_dump_keeps_mode_of_directory_with_other_content(tmp_path, name):
+    """A project or home directory must not become owner-only."""
+    shared = tmp_path / "project"
+    shared.mkdir()
+    shared.chmod(0o755)
+    (shared / "app.py").write_text("x")
+
+    _make_client().dump(str(shared / name))
+
+    assert _mode(shared) == 0o755, oct(_mode(shared))
+    token_file = shared / (name or "garmin_tokens.json")
+    assert _mode(token_file) == 0o600, oct(_mode(token_file))
+
+
+def test_dump_keeps_mode_of_empty_sticky_directory(tmp_path):
+    """/tmp in a fresh container is empty but still shared."""
+    shared = tmp_path / "tmp"
+    shared.mkdir()
+    shared.chmod(0o1777)
+    _make_client().dump(str(shared / "tokens.json"))
+    assert _mode(shared) == 0o1777, oct(_mode(shared))
+    assert _mode(shared / "tokens.json") == 0o600
+
+
+def test_dump_tightens_directory_with_only_token_files(tmp_path):
+    """Leftovers of older versions and interrupted writes are ours too."""
+    token_dir = tmp_path / "tokens"
+    token_dir.mkdir()
+    token_dir.chmod(0o755)
+    for name in ("oauth1_token.json", ".garmin_tokens.json.ab12.tmp"):
+        (token_dir / name).write_text("{}")
+    _make_client().dump(str(token_dir))
+    assert _mode(token_dir) == 0o700, oct(_mode(token_dir))
+
+
+def test_dump_other_name_next_to_default_token_file(tmp_path):
+    """garmin_tokens.json is a token file whatever the target is called."""
+    token_dir = tmp_path / "tokens"
+    token_dir.mkdir()
+    token_dir.chmod(0o755)
+    (token_dir / "garmin_tokens.json").write_text("{}")
+    _make_client().dump(str(token_dir / "backup.json"))
+    assert _mode(token_dir) == 0o700, oct(_mode(token_dir))
+
+
+@pytest.mark.parametrize(
+    ("mode", "warns"),
+    [(0o777, True), (0o1777, False), (0o775, False), (0o755, False)],
+    ids=["world-writable", "sticky", "group-writable", "normal"],
+)
+def test_dump_warns_when_others_can_replace_the_token_file(tmp_path, mode, warns):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "app.py").write_text("x")
+    shared.chmod(mode)
+    with patch("garminconnect.client.tokens._LOGGER.warning") as warning:
+        _make_client().dump(str(shared / "tokens.json"))
+    assert _mode(shared) == mode
+    assert warning.called is warns
