@@ -7,7 +7,7 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
-## [Unreleased]
+## [0.3.23] - 2026-12-24
 
 ### Added
 
@@ -367,6 +367,7 @@ This release is primarily a security-hardening pass covering authentication, tok
 - Exception messages and debug logs no longer include raw server response bodies, CAS service tickets, or token contents.
 - Hardened the VCR cassette sanitizer (JSON bodies, MFA codes, tickets) and the exercise-catalog generator script against recording or publishing session/account data.
 
+[0.3.23]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.23
 [0.3.22]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.22
 [0.3.21]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.21
 [0.3.20]: https://github.com/cyberjunky/python-garminconnect/releases/tag/0.3.20
