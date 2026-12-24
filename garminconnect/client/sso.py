@@ -27,6 +27,7 @@ from ..exceptions import (
     GarminConnectAuthenticationError,
     GarminConnectConnectionError,
     GarminConnectTooManyRequestsError,
+    _LoginInterruptedError,
 )
 from ._base import _ClientState
 from .constants import (
@@ -217,14 +218,18 @@ class LoginMixin(_ClientState):
                     )
                     continue
                 return None, None
-            except GarminConnectAuthenticationError:
-                # Wrong credentials — stop immediately, no point trying further
+            except (GarminConnectAuthenticationError, _LoginInterruptedError):
+                # Wrong credentials, or right ones while Garmin's token service
+                # is down — stop immediately, no point trying further
                 raise
             except _MFARequired:
                 # Resolve MFA immediately; the strategy is responsible for
                 # triggering code delivery (widget flow does so explicitly).
                 try:
                     return resolve_mfa(name)
+                except _LoginInterruptedError:
+                    # Another strategy would send, and ask for, a new code.
+                    raise
                 except GarminConnectConnectionError as e:
                     last_err = e
                     continue
@@ -412,7 +417,11 @@ class LoginMixin(_ClientState):
                 sess: Any = pkg.cffi_requests.Session(impersonate=cast("Any", imp))
                 do_login(sess, email, password)
                 return
-            except (GarminConnectAuthenticationError, _MFARequired):
+            except (
+                GarminConnectAuthenticationError,
+                _LoginInterruptedError,
+                _MFARequired,
+            ):
                 raise
             except GarminConnectTooManyRequestsError as e:
                 _LOGGER.debug("%s(%s) 429: %s", label, imp, _sanitize_exception_text(e))
@@ -762,6 +771,12 @@ class LoginMixin(_ClientState):
 
         title = _page_title(r.text)
         if title != "Success":
+            # The code page again means the code was refused, whatever the status.
+            if r.status_code >= 500 and "mfa" not in title.lower():
+                raise _LoginInterruptedError(
+                    f"Garmin could not check the MFA code (HTTP {r.status_code}); "
+                    "try again later"
+                )
             raise GarminConnectAuthenticationError(f"Widget MFA failed: {title}")
 
         ticket_match = _TICKET_RE.search(r.text)
@@ -957,6 +972,10 @@ class LoginMixin(_ClientState):
 
         failures: list[str] = []
         rate_limited_count = 0
+        # Set when no answer can be a verdict on the code: no connection, a
+        # blocked request, a page instead of JSON, or a 5xx. Anything else,
+        # known or not, still counts as a refused code.
+        outages = 0
 
         for mfa_url, params, headers in mfa_endpoints:
             try:
@@ -968,7 +987,10 @@ class LoginMixin(_ClientState):
                     timeout=30,
                 )
             except Exception as e:
-                failures.append(f"{mfa_url}: connection error {e}")
+                # Type only: login() searches the message for status codes,
+                # and the text can contain any number (ports, addresses).
+                failures.append(f"{mfa_url}: connection error {type(e).__name__}")
+                outages += 1
                 continue
 
             if r.status_code in _BLOCKED_STATUSES:
@@ -981,6 +1003,7 @@ class LoginMixin(_ClientState):
             except Exception:
                 # Non-JSON response is almost always a Cloudflare HTML challenge
                 failures.append(f"{mfa_url}: HTTP {r.status_code} non-JSON")
+                outages += 1
                 continue
 
             if res.get("error", {}).get("status-code") == "429":
@@ -1002,14 +1025,19 @@ class LoginMixin(_ClientState):
             # captured in `failures` below for the eventual exception message;
             # no separate debug log here (data flowing through this function
             # trips code-scanning's clear-text-logging heuristic).
-            status = res.get("responseStatus", {}).get("type") or res.get(
-                "error", {}
-            ).get("status-code", "unknown")
+            verdict = res.get("responseStatus", {}).get("type")
+            status = verdict or res.get("error", {}).get("status-code", "unknown")
             failures.append(f"{mfa_url}: {status}")
+            if not verdict and r.status_code >= 500:
+                outages += 1
 
         # All endpoints failed
         if rate_limited_count == len(mfa_endpoints):
             raise GarminConnectTooManyRequestsError(
                 f"MFA verification rate limited on all endpoints: {failures}"
+            )
+        if outages and outages + rate_limited_count == len(mfa_endpoints):
+            raise _LoginInterruptedError(
+                f"Garmin could not check the MFA code; try again later: {failures}"
             )
         raise GarminConnectAuthenticationError(f"MFA verification failed: {failures}")

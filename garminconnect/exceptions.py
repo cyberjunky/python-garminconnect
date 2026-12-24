@@ -76,6 +76,15 @@ def _consent_reason_code(response: Any) -> int | None:
     return None
 
 
+class _LoginInterruptedError(GarminConnectConnectionError):
+    """Garmin accepted the credentials, but an outage stopped the login.
+
+    Internal: it stops the login strategy chain like an authentication error
+    does. The other strategies need the same Garmin services, so trying them
+    would only submit the password again.
+    """
+
+
 class GarminConnectTooManyRequestsError(Exception):
     """Raised when rate limit is exceeded."""
 

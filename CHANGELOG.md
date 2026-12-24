@@ -31,6 +31,8 @@ page.
 
 - **Gear uuids from `get_gear()` now work in the v2 gear methods**: `get_gear()` returns uuids without dashes, but Garmin's v2 gear endpoint only finds gear by the dashed, lower-case form, so `get_gear_details()` failed with a 404 for them. `get_gear_details()`, `set_gear_status()`, `update_gear()` and `delete_gear()` now convert the uuid to that form, so they take it with or without dashes, in upper or lower case. The legacy gear calls still send the uuid as given. (#518)
 
+- **A Garmin outage during login is no longer reported as wrong credentials**: when Garmin could not be reached or answered with a 5xx or a block page while checking an MFA code, or its token service failed after the password was accepted, `login()` and `resume_login()` raised `GarminConnectAuthenticationError`. They now raise `GarminConnectConnectionError`; `login()` raises `GarminConnectTooManyRequestsError` when a 429 was involved. A refused password or MFA code is still an authentication error, and the login sends the same requests as before.
+
 ## [0.3.22] - 2026-12-06
 
 ### Added
