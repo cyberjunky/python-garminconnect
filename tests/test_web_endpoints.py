@@ -89,6 +89,43 @@ def test_calendar_week_rejects_bad_first_day(api):
         g.get_calendar_week("2026-10-16", first_day_of_week=7)
 
 
+def test_progress_summary_defaults_to_lifetime(api):
+    g, rec = api
+    g.get_progress_summary_between_dates("2026-09-01", "2026-10-16")
+    _, path, kw = _last(rec)
+    assert path == "/fitnessstats-service/activity"
+    assert kw["params"] == {
+        "startDate": "2026-09-01",
+        "endDate": "2026-10-16",
+        "aggregation": "lifetime",
+        "groupByParentActivityType": "true",
+        "metric": "distance",
+    }
+
+
+@pytest.mark.parametrize(
+    "aggregation", ["lifetime", "daily", "weekly", "monthly", "yearly"]
+)
+def test_progress_summary_sends_aggregation(api, aggregation):
+    g, rec = api
+    g.get_progress_summary_between_dates(
+        "2026-09-01", "2026-10-16", "duration", False, aggregation
+    )
+    params = _last(rec)[2]["params"]
+    assert params["aggregation"] == aggregation
+    assert params["metric"] == "duration"
+    assert params["groupByParentActivityType"] == "false"
+
+
+def test_progress_summary_rejects_unknown_aggregation(api):
+    g, rec = api
+    with pytest.raises(ValueError, match="aggregation must be one of"):
+        g.get_progress_summary_between_dates(
+            "2026-09-01", "2026-10-16", aggregation="hourly"
+        )
+    assert rec.calls == []
+
+
 def test_search_activities_lowercases_bools_and_validates_dates(api):
     g, rec = api
     g.search_activities(
@@ -107,6 +144,24 @@ def test_search_activities_lowercases_bools_and_validates_dates(api):
         g.search_activities(startDate="01-01-2026")
     with pytest.raises(ValueError):
         g.search_activities(**{"bad key": 1})
+
+
+@pytest.mark.parametrize("aggregation", ["daily", "weekly"])
+def test_heat_altitude_acclimation_range_url(api, aggregation):
+    g, rec = api
+    g.get_heat_altitude_acclimation_range("2026-09-01", "2026-10-16", aggregation)
+    assert _last(rec)[1] == (
+        "/metrics-service/metrics/heataltitudeacclimation/"
+        f"{aggregation}/2026-09-01/2026-10-16"
+    )
+
+
+def test_heat_altitude_acclimation_range_rejects_monthly(api):
+    # Garmin answers 404 for monthly, unlike for the max metrics.
+    g, rec = api
+    with pytest.raises(ValueError, match="'daily' or 'weekly'"):
+        g.get_heat_altitude_acclimation_range("2026-09-01", "2026-10-16", "monthly")
+    assert rec.calls == []
 
 
 def test_max_metrics_range_aggregation_and_sport(api):
