@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Fixed
+
+- **`add_body_composition()` uploads the values it is given**: numbers were cut off instead of rounded when they were written to the FIT file, so a weight of 80.1 kg was uploaded as 80.09 kg and a BMI of 24.97 as 24.9. Every value is now stored as the nearest one the file can hold.
+
 ## [0.3.23] - 2026-12-24
 
 ### Added
