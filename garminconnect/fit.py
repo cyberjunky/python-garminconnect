@@ -247,7 +247,8 @@ class FitEncoder(Fit):
                 # invalid value
                 value = basetype["invalid"]
             elif scale is not None:
-                value *= scale
+                # Store the nearest value: 80.1 * 100 is 8009.999..., not 8010.
+                value = round(float(value) * scale)
             values.append(FitBaseType.pack(basetype, value))
         return (b"".join(field_defs), b"".join(values))
 
@@ -340,7 +341,7 @@ class FitEncoder(Fit):
         battery_status: int | None = None,
     ) -> None:
         content = [
-            (253, FitBaseType.uint32, self.timestamp(timestamp), 1),
+            (253, FitBaseType.uint32, self.timestamp(timestamp), None),
             (3, FitBaseType.uint32z, serial_number, 1),
             (7, FitBaseType.uint32, cum_operationg_time, 1),
             (8, FitBaseType.uint32, None, None),  # unknown field(undocumented)
@@ -436,7 +437,7 @@ class FitEncoderBloodPressure(FitEncoder):
     ) -> None:
         # BLOOD PRESSURE FILE MESSAGES
         content = [
-            (253, FitBaseType.uint32, self.timestamp(timestamp), 1),
+            (253, FitBaseType.uint32, self.timestamp(timestamp), None),
             (0, FitBaseType.uint16, systolic_blood_pressure, 1),
             (1, FitBaseType.uint16, diastolic_blood_pressure, 1),
             (2, FitBaseType.uint16, mean_arterial_pressure, 1),
@@ -486,7 +487,7 @@ class FitEncoderWeight(FitEncoder):
         bmi: int | float | None = None,
     ) -> None:
         content = [
-            (253, FitBaseType.uint32, self.timestamp(timestamp), 1),
+            (253, FitBaseType.uint32, self.timestamp(timestamp), None),
             (0, FitBaseType.uint16, weight, 100),
             (1, FitBaseType.uint16, percent_fat, 100),
             (2, FitBaseType.uint16, percent_hydration, 100),
