@@ -563,6 +563,9 @@ class HealthMixin(GarminBase):
     def get_sleep_data(self, cdate: str) -> dict[str, Any]:
         """Return sleep data for 'cdate' format 'YYYY-MM-DD'.
 
+        ``cdate`` is the day you woke up. For example, ``2026-12-20`` returns the
+        night between the 19th and the 20th.
+
         The response is passed through exactly as Garmin returns it. Some users
         (notably China/UTC+8 accounts on connect.garmin.cn) have reported that
         ``sleepStartTimestampLocal`` / ``sleepEndTimestampLocal`` can be offset
@@ -1009,7 +1012,11 @@ class HealthMixin(GarminBase):
         return results
 
     def get_hrv_data(self, cdate: str) -> dict[str, Any] | None:
-        """Return HRV (Heart Rate Variability) data for 'cdate' format 'YYYY-MM-DD'."""
+        """Return HRV (Heart Rate Variability) data for 'cdate' format 'YYYY-MM-DD'.
+
+        ``cdate`` is the day you woke up. For example, ``2026-12-20`` returns the
+        night between the 19th and the 20th.
+        """
         cdate = _validate_date_format(cdate, "cdate")
         url = f"{self.garmin_connect_hrv_url}/{cdate}"
         logger.debug("Requesting Heart Rate Variability (hrv) data")
