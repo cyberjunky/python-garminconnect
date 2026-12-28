@@ -7,6 +7,13 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Fixed
+
+- `str(FitEncoder())` now produces a hexadecimal dump on Python 3 instead of
+  raising `TypeError` when formatting bytes.
+
 ## [0.3.23] - 2026-12-24
 
 ### Added
