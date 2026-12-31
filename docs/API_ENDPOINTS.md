@@ -131,8 +131,8 @@ Not added: `/metrics-service/metrics/eventracetimeprojections/{eventId}/{d1}/{d2
 | `get_sleep_stats_overall(start, end)` | `GET /sleep-service/stats/sleep/overall/{start}/{end}` | | yes |
 | `get_body_battery_message()` | `GET /wellness-service/wellness/bodyBattery/messagingToday` | From the mobile app; takes no date and answers for today. | yes |
 | `get_pushes_goal(cdate=None)` | `GET /wellness-service/wellness/wellness-goals/consolidated/pushes/{date}` | From the mobile app: device vs. user pushes goal (wheelchair mode). | yes |
-| `get_health_status(cdate=None)` | `GET /healthstatus-service/healthstatus/summary/{date}` | From the mobile app. Empty dict (204) when the day has no Health Status. | yes (empty) |
-| `get_health_status_range(start, end)` | `GET /healthstatus-service/healthstatus/summary/{start}/{end}` | From the mobile app. | yes (empty) |
+| `get_health_status(cdate=None)` | `GET /healthstatus-service/healthstatus/summary/{date}` | From the mobile app. `metrics` (`type`, `value`, `status`, `percentage`, `feedbackKey`, `baselineLowerLimit`, `baselineUpperLimit`) and `outliersCount`. Empty dict (204) when the day has no Health Status. | yes |
+| `get_health_status_range(start, end)` | `GET /healthstatus-service/healthstatus/summary/{start}/{end}` | From the mobile app. A list of the same objects as `get_health_status`. | yes |
 
 | `get_sleep_scores_daily(start, end)` | `GET /sleep-service/stats/daily/sleep/score/{start}/{end}` | Garmin answers 400 for dates more than 85 days apart, so longer ranges are read in 84-day pieces. Days without a scored night are left out. | yes (empty) |
 | `get_sleep_scores_weekly(end=None, weeks=52)` | `GET /sleep-service/stats/weekly/sleep/score/{end}/{weeks}` | `weeks` is 1 to 52; Garmin answers 400 above that. Weeks without a scored night are left out. | yes (empty) |
@@ -297,6 +297,7 @@ feature get a 404.
 | `get_favorite_activities(limit=5)` | `GET /activitylist-service/activities/favorite/{displayName}?limit` | | yes (empty) |
 | `set_activity_favorite(activity_id, favorite=True)` | `PUT /activity-service/activity/{id}` `{"activityId", "metadataDTO": {"favorite"}}` | Same partial update as `set_activity_name`. Read back via `metadataDTO.favorite` and `get_favorite_activities()`. | yes |
 | `update_activity(activity_id, fields)` | `PUT /activity-service/activity/{id}` `{"activityId", **fields}` | Generic partial update (`activityName`, `description`, `activityTypeDTO`, `eventTypeDTO`, `metadataDTO`, `accessControlRuleDTO`). | yes |
+| `set_activity_privacy(activity_id, privacy)` | `PUT /activity-service/activity/{id}` `{"activityId", "accessControlRuleDTO": {"typeKey"}}` | `private` (only you), `subscribers` (connections), `groups` (connections and groups) or `public` (everyone). Same partial update as `set_activity_name`. Read back via `accessControlRuleDTO.typeKey` in `get_activity()`. | yes |
 | `upload_activity_image(activity_id, image_path)` | `POST /activity-service/activity/{id}/image` (multipart, field `file`) | JPEG or PNG. Returns `imageId` plus presigned `url`/`smallUrl`/`mediumUrl` (24 h). Read back via `get_activity_images()`. | yes |
 | `delete_activity_image(activity_id, image_id)` | `DELETE /activity-service/activity/{id}/image/{imageId}` | HTTP 204. `imageId` is a 32-hex-digit id. | yes |
 | `get_activity_laps(activity_id)` | `GET /activity-service/activity/{id}/laps` | `lapDTOs`. | yes |
@@ -306,7 +307,7 @@ feature get a 404.
 | `get_activity_subsecond_details(activity_id, maxchart=2000)` | `GET /activity-service/activity/{id}/subseconddetails?maxChartSize` | Only when `metadataDTO.hasSubsecondData`. | yes (empty) |
 | `get_activity_swim_details(activity_id, maxchart=2000, maxpoly=4000)` | `GET /activity-service/activity/{id}/swimDetails?maxChartSize&maxPolylineSize` | Pool swims use this instead of `/details`. | yes (empty) |
 | `get_activity_map_details(activity_id, maxpoly=4000, max_heat_map=4000)` | `GET /activity-service/activity/{id}/mapdetails?maxPolylineSize&maxHeatMapSize` | Polyline + heat map without charts. | yes |
-| `get_activity_polyline(activity_id)` | `GET /activity-service/activity/polyline/{id}` | Encoded `gPolyline`. | yes |
+| `get_activity_polyline(activity_id)` | `GET /activity-service/activity/polyline/{id}` | `gPolyline.encodedSamples`: a simplified track in Google's encoded polyline format (5 decimals), much smaller than `/details`. | yes |
 | `get_activity_polyline_full_resolution(activity_id)` | `GET /activity-service/activity/{id}/polyline/full-resolution` | From the mobile app: every point as `[timestamp_ms, lat, lon]`, plus `minLat`/`maxLat`/`minLon`/`maxLon`. | yes |
 | `get_activity_time_in_gear(activity_id)` | `GET /activity-service/activity/{id}/timeInGear` | From the mobile app. Only rides with electronic shifting have data. | yes (empty) |
 | `get_activity_stamina_time_in_zones(activity_id, metric="speed")` | `GET /activity-service/activity/{id}/stamina-time-in-zones/{speed\|power}` | From the mobile app. | yes (empty) |
@@ -344,7 +345,7 @@ Creating, editing and deleting multi-day activities (`POST`, `PUT`, `DELETE /mul
 | `get_gear_list(start=0, limit=20, gear_statuses=None, gear_type=None, sort_order=None)` | `GET /gear-service/gear/v2/list?start&limit[&gearStatuses&gearType&sortOrder]` | Dashed uuids; `get_gear` returns legacy undashed uuids. v2 only finds gear by the dashed, lower-case form, so the methods below convert either form to it. | yes |
 | `get_gear_details(gear_uuid)` | `GET /gear-service/gear/v2/{uuid}` | | yes |
 | `set_gear_status(gear_uuid, status)` | `PUT /gear-service/gear/v2/{uuid}/status/{ACTIVE\|RETIRED}` | | yes |
-| `update_gear(gear_uuid, *, name, brand, model, gear_type, first_use_date, usage_type, max_usage_distance_km, max_usage_duration_min, notes, activity_type_keys)` | `PUT /gear-service/gear/v2/{uuid}` with the complete gear object | Garmin rejects partial bodies (400); the object from `get_gear_details` is sent back with the changed fields. `notes` persists — the legacy `get_gear()` record simply never includes it. | yes |
+| `update_gear(gear_uuid, *, name, brand, model, gear_type, first_use_date, usage_type, max_usage_distance_km, max_usage_duration_min, notes, activity_type_keys)` | `PUT /gear-service/gear/v2/{uuid}` with the complete gear object | Garmin rejects partial bodies (400); the object from `get_gear_details` is sent back with the changed fields. `notes` persists — the legacy `get_gear()` record simply never includes it. `notes=""` is sent as `null`, which clears the note; Garmin rejects an empty string (400). | yes |
 | `delete_gear(gear_uuid)` | `DELETE /gear-service/gear/v2/{uuid}` | Gone from `get_gear_details` (404) and `get_gear_list` afterwards. | yes |
 | `get_gear_types()` | `GET /gear-service/gear/types` | | yes |
 | `get_user_gear_types()` | `GET /gear-service/gear/v2/user-gear-types` | | yes |
