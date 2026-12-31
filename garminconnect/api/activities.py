@@ -15,6 +15,7 @@ from ..exceptions import (
 from ._common import (
     MAX_ACTIVITY_LIMIT,
     MAX_PAGINATED_REQUESTS,
+    VALID_ACTIVITY_PRIVACY,
     VALID_PROGRESS_SUMMARY_AGGREGATIONS,
     VALID_STAMINA_ZONE_METRICS,
     _coerce_positive_id,
@@ -137,11 +138,12 @@ class ActivitiesMixin(GarminBase):
         PUT /activity-service/activity/{activityId} with ``{"activityId": id,
         **fields}`` — the partial update the web app's activity editor sends
         and that :meth:`set_activity_name`, :meth:`set_activity_description`,
-        :meth:`set_activity_type` and :meth:`set_activity_favorite` each use
-        for one field. ``fields`` may hold e.g. ``activityName``,
-        ``description``, ``activityTypeDTO``, ``eventTypeDTO``,
-        ``metadataDTO`` (``favorite``) or ``accessControlRuleDTO`` (privacy),
-        with the value shapes seen in :meth:`get_activity`. Verified live.
+        :meth:`set_activity_type`, :meth:`set_activity_privacy` and
+        :meth:`set_activity_favorite` each use for one field. ``fields`` may
+        hold e.g. ``activityName``, ``description``, ``activityTypeDTO``,
+        ``eventTypeDTO``, ``metadataDTO`` (``favorite``) or
+        ``accessControlRuleDTO`` (privacy), with the value shapes seen in
+        :meth:`get_activity`. Verified live.
         """
         activity_id = str(_coerce_positive_id(activity_id, "activity_id"))
         if not isinstance(fields, dict) or not fields:
@@ -159,6 +161,28 @@ class ActivitiesMixin(GarminBase):
         url = f"{self.garmin_connect_activity}/{activity_id}"
         payload = {"activityId": activity_id, "activityName": title}
 
+        return self.client.put("connectapi", url, json=payload, api=True)
+
+    def set_activity_privacy(self, activity_id: int | str, privacy: str) -> Any:
+        """Set who can see an activity.
+
+        ``privacy`` is one of the web app's four choices: ``"private"`` (only
+        you), ``"subscribers"`` (your connections), ``"groups"`` (your
+        connections and groups) or ``"public"`` (everyone). Read it back via
+        ``accessControlRuleDTO.typeKey`` in :meth:`get_activity`.
+
+        PUT /activity-service/activity/{activityId} with
+        ``{"activityId": ..., "accessControlRuleDTO": {"typeKey": privacy}}``,
+        the same partial-update call :meth:`set_activity_name` uses.
+        """
+        activity_id = str(_coerce_positive_id(activity_id, "activity_id"))
+        privacy = _validate_choice(privacy, VALID_ACTIVITY_PRIVACY, "privacy")
+        url = f"{self.garmin_connect_activity}/{activity_id}"
+        payload = {
+            "activityId": activity_id,
+            "accessControlRuleDTO": {"typeKey": privacy},
+        }
+        logger.debug("Setting privacy=%s on activity %s", privacy, activity_id)
         return self.client.put("connectapi", url, json=payload, api=True)
 
     def set_activity_type(

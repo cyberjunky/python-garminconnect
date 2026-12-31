@@ -7,6 +7,16 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **An activity's privacy can be set**: new `set_activity_privacy(activity_id, privacy)` sets who can see an activity: `private` (only you), `subscribers` (your connections), `groups` (your connections and groups) or `public` (everyone), the web app's four choices. Other values raise `ValueError` and nothing is sent. In `demo.py`. (#528)
+
+### Fixed
+
+- **Gear can be created without a note, and a gear note can be cleared**: `create_gear()` without `notes` and `update_gear(notes="")` sent an empty string, which Garmin rejects with a 400. Both now send `null`, as the web app does. (#529)
+
 ## [0.3.23] - 2026-12-24
 
 ### Added
