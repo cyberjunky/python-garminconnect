@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- **Adaptive plan (Garmin Coach) workouts can be read**: `get_scheduled_adaptive_plan_workouts(start, end)` runs the web app's GraphQL `workoutScheduleSummariesScalar` query and returns the entries that belong to an adaptive plan (`fbtAdaptivePlanId` set), which `get_scheduled_workouts_by_period()` cannot return because Coach workouts have no workout ID. `get_adaptive_workout(workout_uuid)` reads one with its steps (`GET /workout-service/fbt-adaptive/{uuid}`). Both are in `demo.py`. (#481)
+
 ## [0.3.23] - 2026-12-24
 
 ### Added

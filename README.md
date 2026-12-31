@@ -140,7 +140,7 @@ python3 ./demo.py      # comprehensive demo (404 API methods)
 ## 📚 Method Reference
 
 <!-- METHODS:START -->
-482 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
+484 public methods on `Garmin`, generated from the code by `scripts/gen_method_reference.py`. Click a section to expand it.
 
 <details><summary><b>Login, profile & account</b> (28)</summary>
 
@@ -439,7 +439,7 @@ python3 ./demo.py      # comprehensive demo (404 API methods)
 
 </details>
 
-<details><summary><b>Workouts</b> (30)</summary>
+<details><summary><b>Workouts</b> (32)</summary>
 
 | Method | Description |
 | --- | --- |
@@ -447,7 +447,9 @@ python3 ./demo.py      # comprehensive demo (404 API methods)
 | `delete_strength_benchmark(benchmark_key)` | Delete the saved strength benchmark of an exercise. |
 | `delete_workout(workout_id)` | Delete a workout template from the workout library. |
 | `download_workout(workout_id)` | Download a workout as a FIT file. |
+| `get_adaptive_workout(workout_uuid)` | Return one adaptive-plan (Garmin Coach) workout with its steps. |
 | `get_next_scheduled_workout()` | Return the earliest upcoming scheduled workout (today or later). |
+| `get_scheduled_adaptive_plan_workouts(start, end)` | Return the adaptive-plan (Garmin Coach) workouts between two dates. |
 | `get_scheduled_workout_by_id(scheduled_workout_id)` | Return one scheduled workout. |
 | `get_scheduled_workouts(year, month)` | Return the scheduled workouts of a calendar month. |
 | `get_scheduled_workouts_by_period(start, end)` | Return scheduled workouts between two dates. |
