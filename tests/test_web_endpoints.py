@@ -472,6 +472,12 @@ def test_update_gear_puts_full_object_with_changes(monkeypatch):
     assert sent["json"]["maxUsageDistanceMeters"] == 700000
     assert sent["json"]["associatedActivityTypes"] == _GEAR["associatedActivityTypes"]
     assert result["uuid"] == _GEAR_UUID  # re-read after the PUT
+    # Garmin answers 400 to an empty string; null clears the note.
+    g.update_gear(_GEAR_UUID, notes="")
+    assert sent["json"]["notes"] is None
+    # Without the argument, the note stays as it is.
+    g.update_gear(_GEAR_UUID, name="New name")
+    assert sent["json"]["notes"] == "Old note"
     with pytest.raises(ValueError):
         g.update_gear(_GEAR_UUID, name="   ")
     with pytest.raises(ValueError):
@@ -784,6 +790,26 @@ def test_update_activity_partial_put(writer):
     }
     with pytest.raises(ValueError):
         g.update_activity(987654, {})
+
+
+@pytest.mark.parametrize("privacy", ["private", "subscribers", "groups", "public"])
+def test_set_activity_privacy(writer, privacy):
+    g, calls = writer
+    g.set_activity_privacy(987654, privacy)
+    method, url, kw = calls[-1]
+    assert (method, url) == ("PUT", "/activity-service/activity/987654")
+    assert kw["json"] == {
+        "activityId": "987654",
+        "accessControlRuleDTO": {"typeKey": privacy},
+    }
+
+
+@pytest.mark.parametrize("privacy", ["everyone", "PUBLIC", "", None, 2])
+def test_set_activity_privacy_rejects_unknown_value(writer, privacy):
+    g, calls = writer
+    with pytest.raises(ValueError, match="privacy must be"):
+        g.set_activity_privacy(987654, privacy)
+    assert calls == []
 
 
 IMAGE_ID = "7f66cc3cb7214e4195097d5478e852ba"

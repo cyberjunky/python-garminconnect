@@ -73,3 +73,27 @@ def test_timestamp_is_not_rounded_up_to_the_next_day():
     last = datetime(2026, 7, 1, 23, 59, 59, tzinfo=UTC)
     expected = (last - datetime(1989, 12, 31, tzinfo=UTC)).total_seconds()
     assert stored(last.replace(microsecond=900000))["timestamp"] == expected
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("active_met", 16383.7),  # rounds to 65535, which means "no value"
+        ("weight", 655.35),
+        ("weight", 700),
+        ("metabolic_age", 254.6),
+        ("bmi", -1),
+    ],
+)
+def test_values_the_file_cannot_hold_are_refused(field: str, value: float):
+    with pytest.raises(ValueError, match="does not fit in the FIT file"):
+        stored(**{field: value})
+
+
+def test_highest_and_lowest_values_are_kept():
+    assert stored(weight=655.34, metabolic_age=254, bone_mass=0) == {
+        **stored(),
+        "weight": 655.34,
+        "metabolic_age": 254,
+        "bone_mass": 0,
+    }

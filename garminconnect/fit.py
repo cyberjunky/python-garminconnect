@@ -248,7 +248,17 @@ class FitEncoder(Fit):
                 value = basetype["invalid"]
             elif scale is not None:
                 # Store the nearest value: 80.1 * 100 is 8009.999..., not 8010.
-                value = round(float(value) * scale)
+                stored = round(float(value) * scale)
+                # The highest number of most types means "no value", so a value
+                # that ends up there would silently disappear. The "z" types
+                # use 0 for that, which may be passed on purpose.
+                limit = basetype["invalid"] or 256 ** basetype["size"]
+                if not 0 <= stored < limit:
+                    raise ValueError(
+                        f"{value} does not fit in the FIT file: this value must "
+                        f"be at least 0 and below {limit / scale:g}"
+                    )
+                value = stored
             values.append(FitBaseType.pack(basetype, value))
         return (b"".join(field_defs), b"".join(values))
 
