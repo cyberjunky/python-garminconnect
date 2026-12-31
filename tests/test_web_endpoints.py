@@ -786,6 +786,26 @@ def test_update_activity_partial_put(writer):
         g.update_activity(987654, {})
 
 
+@pytest.mark.parametrize("privacy", ["private", "subscribers", "groups", "public"])
+def test_set_activity_privacy(writer, privacy):
+    g, calls = writer
+    g.set_activity_privacy(987654, privacy)
+    method, url, kw = calls[-1]
+    assert (method, url) == ("PUT", "/activity-service/activity/987654")
+    assert kw["json"] == {
+        "activityId": "987654",
+        "accessControlRuleDTO": {"typeKey": privacy},
+    }
+
+
+@pytest.mark.parametrize("privacy", ["everyone", "PUBLIC", "", None, 2])
+def test_set_activity_privacy_rejects_unknown_value(writer, privacy):
+    g, calls = writer
+    with pytest.raises(ValueError, match="privacy must be"):
+        g.set_activity_privacy(987654, privacy)
+    assert calls == []
+
+
 IMAGE_ID = "7f66cc3cb7214e4195097d5478e852ba"
 
 
