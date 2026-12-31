@@ -384,6 +384,14 @@ class HealthMixin(GarminBase):
         metrics Garmin compares with the user's baseline, as on the Health
         Status page. Empty dict when the day has no Health Status (Garmin
         answers 204).
+
+        ``metrics`` has one entry per metric. Its ``type`` is ``HRV``,
+        ``HR``, ``SPO2``, ``RESPIRATION``, ``SKIN_TEMP_C`` or
+        ``SKIN_TEMP_F``, and its ``status`` for example ``IN_RANGE``,
+        ``ABOVE``, ``BELOW`` or ``UNKNOWN`` (then ``value`` is None). It also
+        has ``percentage``, ``feedbackKey`` and the user's usual range,
+        ``baselineLowerLimit`` to ``baselineUpperLimit``. ``outliersCount``
+        is a number for the whole day.
         """
         cdate = self._date_or_today(cdate)
         url = f"{self.garmin_connect_health_status_url}/{cdate}"
@@ -394,7 +402,8 @@ class HealthMixin(GarminBase):
         """Return Health Status summaries for each day in a date range.
 
         GET /healthstatus-service/healthstatus/summary/{start}/{end}. The
-        list is empty when the range has no Health Status.
+        list is empty when the range has no Health Status. Each entry has the
+        fields described in :meth:`get_health_status`.
         """
         start, end = _validate_date_range(start, end)
         url = f"{self.garmin_connect_health_status_url}/{start}/{end}"
@@ -562,6 +571,9 @@ class HealthMixin(GarminBase):
 
     def get_sleep_data(self, cdate: str) -> dict[str, Any]:
         """Return sleep data for 'cdate' format 'YYYY-MM-DD'.
+
+        ``cdate`` is the day you woke up. For example, ``2026-12-20`` returns the
+        night between the 19th and the 20th.
 
         The response is passed through exactly as Garmin returns it. Some users
         (notably China/UTC+8 accounts on connect.garmin.cn) have reported that
@@ -1009,7 +1021,11 @@ class HealthMixin(GarminBase):
         return results
 
     def get_hrv_data(self, cdate: str) -> dict[str, Any] | None:
-        """Return HRV (Heart Rate Variability) data for 'cdate' format 'YYYY-MM-DD'."""
+        """Return HRV (Heart Rate Variability) data for 'cdate' format 'YYYY-MM-DD'.
+
+        ``cdate`` is the day you woke up. For example, ``2026-12-20`` returns the
+        night between the 19th and the 20th.
+        """
         cdate = _validate_date_format(cdate, "cdate")
         url = f"{self.garmin_connect_hrv_url}/{cdate}"
         logger.debug("Requesting Heart Rate Variability (hrv) data")
