@@ -19,6 +19,8 @@ page.
 
 - **`add_body_composition()` uploads the values it is given**: numbers were cut off instead of rounded when they were written to the FIT file, so a weight of 80.1 kg was uploaded as 80.09 kg and a BMI of 24.97 as 24.9. Every value is now stored as the nearest one the file can hold. A value the file can't hold, such as a negative one or a weight above 655.34 kg, raises `ValueError`. (#532)
 
+- **A FIT encoder can be printed again**: `str(FitEncoder())` raised a `TypeError` on Python 3; it now returns the hex dump of the file. (#534)
+
 ## [0.3.23] - 2026-12-24
 
 ### Added

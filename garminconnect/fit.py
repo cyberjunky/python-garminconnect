@@ -214,7 +214,7 @@ class FitEncoder(Fit):
             b = self.buf.read(16)
             if not b:
                 break
-            lines.append(" ".join([f"{ord(c):02x}" for c in b]))
+            lines.append(" ".join([f"{c:02x}" for c in b]))
         self.buf.seek(orig_pos)
         return "\n".join(lines)
 
