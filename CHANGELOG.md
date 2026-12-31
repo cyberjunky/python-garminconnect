@@ -17,6 +17,8 @@ page.
 
 - **Gear can be created without a note, and a gear note can be cleared**: `create_gear()` without `notes` and `update_gear(notes="")` sent an empty string, which Garmin rejects with a 400. Both now send `null`, as the web app does. (#529)
 
+- **`add_body_composition()` uploads the values it is given**: numbers were cut off instead of rounded when they were written to the FIT file, so a weight of 80.1 kg was uploaded as 80.09 kg and a BMI of 24.97 as 24.9. Every value is now stored as the nearest one the file can hold. A value the file can't hold, such as a negative one or a weight above 655.34 kg, raises `ValueError`. (#532)
+
 ## [0.3.23] - 2026-12-24
 
 ### Added
