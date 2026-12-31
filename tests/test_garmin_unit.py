@@ -3291,6 +3291,7 @@ class TestIdentifierValidation:
         [
             ("set_activity_name", (MALICIOUS, "title")),
             ("set_activity_type", (MALICIOUS, 2, "RUNNING", 1)),
+            ("set_activity_privacy", (MALICIOUS, "private")),
             ("set_activity_description", (MALICIOUS, "desc")),
             ("download_activity", (MALICIOUS,)),
             ("get_gear_defaults", (MALICIOUS,)),
@@ -3603,6 +3604,23 @@ class TestCreateGear:
         assert payload["associatedActivityTypes"] == []
         assert payload["maxUsageDistanceMeters"] == 0
         assert payload["maxUsageDurationSeconds"] == 0
+
+    @pytest.mark.parametrize("kwargs", [{}, {"notes": ""}])
+    def test_sends_null_without_notes(
+        self, garmin: garminconnect.Garmin, kwargs: dict[str, str]
+    ):
+        """Garmin answers 400 to an empty string; the web form sends null."""
+        with patch.object(garmin.client, "post") as mock_post:
+            garmin.create_gear(
+                gear_type="SHOES",
+                brand="Anta",
+                model="A-Flash",
+                name="Test",
+                first_use_date="2026-09-06",
+                **kwargs,
+            )
+
+        assert mock_post.call_args.kwargs["json"]["notes"] is None
 
     def test_rejects_non_finite_max_usage_distance(self, garmin: garminconnect.Garmin):
         with pytest.raises(ValueError, match="finite"):

@@ -1182,6 +1182,10 @@ menu_categories = {
                 "desc": "Rename latest activity via update_activity (interactive)",
                 "key": "update_activity",
             },
+            "4": {
+                "desc": "Set who can see the latest activity (interactive)",
+                "key": "set_activity_privacy",
+            },
         },
     },
     "e": {
@@ -7900,6 +7904,35 @@ def update_activity_name_data(api: Garmin) -> None:
         print(f"❌ Error updating activity: {e}")
 
 
+def set_activity_privacy_data(api: Garmin) -> None:
+    """Set who can see the latest activity."""
+    try:
+        activity = api.get_last_activity()
+        if not activity:
+            print("❌ No activities found")
+            return
+        activity_id = activity["activityId"]
+        rule = api.get_activity(activity_id).get("accessControlRuleDTO") or {}
+        print(f"Latest activity: {activity.get('activityName')} ({activity_id})")
+        print(f"Current privacy: {rule.get('typeKey')}")
+        privacy = input(
+            "New privacy: private, subscribers (connections), groups (connections "
+            "and groups) or public (everyone) (Enter to cancel): "
+        ).strip()
+        if not privacy:
+            print("Cancelled")
+            return
+        call_and_display(
+            api.set_activity_privacy,
+            activity_id,
+            privacy,
+            method_name="set_activity_privacy",
+            api_call_desc=f"api.set_activity_privacy({activity_id}, {privacy!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error setting activity privacy: {e}")
+
+
 def execute_api_call(api: Garmin, key: str) -> None:
     """Execute an API call based on the key."""
     if not api:
@@ -8590,6 +8623,7 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 api
             ),
             "update_activity": lambda: update_activity_name_data(api),
+            "set_activity_privacy": lambda: set_activity_privacy_data(api),
             # Endpoints the Garmin Connect web app uses, see docs/API_ENDPOINTS.md
             "get_max_metrics_latest": _web(api, "get_max_metrics_latest"),
             "get_training_readiness_range": _web(

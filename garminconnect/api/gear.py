@@ -133,7 +133,7 @@ class GearMixin(GarminBase):
         :param usage_type: How usage is tracked, e.g. "DISTANCE" or "TIME".
         :param max_usage_distance_km: Optional retirement threshold in km.
         :param max_usage_duration_min: Optional retirement threshold in minutes.
-        :param notes: Optional free-text notes.
+        :param notes: Optional free-text notes, up to 2000 characters.
         :param activity_type_keys: Optional activity type keys (e.g.
             ["running"], lowercase — matching :meth:`get_activities`'
             ``activitytype``, not :meth:`set_gear_default`'s uppercase
@@ -169,7 +169,8 @@ class GearMixin(GarminBase):
                 else 0
             ),
             "usageType": usage_type,
-            "notes": notes,
+            # Garmin answers 400 to an empty string; the web app sends null.
+            "notes": notes or None,
             "associatedActivityTypes": _gear_activity_types(activity_type_keys),
         }
 
@@ -278,6 +279,10 @@ class GearMixin(GarminBase):
         self, gearUUID: str, activity_id: int | str
     ) -> dict[str, Any]:
         """Link gear to an activity. Requires a gearUUID and an activity_id.
+
+        Gear already linked to the activity stays linked. To swap one pair of
+        shoes for another, also unlink the old pair with
+        :meth:`remove_gear_from_activity`.
 
         Args:
             gearUUID: UID for gear to add to activity. Findable though the get_gear function
@@ -457,7 +462,8 @@ class GearMixin(GarminBase):
         if notes is not None:
             if not isinstance(notes, str):
                 raise ValueError("notes must be a string")
-            payload["notes"] = notes
+            # Garmin answers 400 to an empty string; null clears the note.
+            payload["notes"] = notes or None
         if activity_type_keys is not None:
             payload["associatedActivityTypes"] = _gear_activity_types(
                 activity_type_keys
