@@ -394,8 +394,8 @@ after about 24 hours. The China host (`gcx.garmin.cn`) has not been tried.
 |---|---|---|---|
 | `get_workouts(start, limit, *, my_workouts_only, shared_workouts_only, include_atp, order_by, order_seq, sport_type_keys)` | `GET /workout-service/workouts?start&limit[&myWorkoutsOnly&sharedWorkoutsOnly&includeAtp&orderBy&orderSeq&sportTypeKey…]` | Existing method; the filters are new, optional keywords. | yes |
 | `get_scheduled_workouts_by_period(start, end)` | `GET /workout-service/schedule/workoutScheduleByPeriod?startDate&endDate` | Does not return adaptive-plan sessions (use `get_scheduled_adaptive_plan_workouts`); returns workouts exposed by this schedule endpoint. | yes |
-| `get_scheduled_adaptive_plan_workouts(start, end)` | `POST /graphql-gateway/graphql` `query{workoutScheduleSummariesScalar(startDate, endDate)}` | The entries with an `fbtAdaptivePlanId` (Garmin Coach). They have a `workoutUuid` but no workout ID. | no |
-| `get_adaptive_workout(workout_uuid)` | `GET /workout-service/fbt-adaptive/{workoutUuid}` | One Garmin Coach workout with its steps. | no |
+| `get_scheduled_adaptive_plan_workouts(start, end)` | `POST /graphql-gateway/graphql` `query{workoutScheduleSummariesScalar(startDate, endDate)}` | The entries with an `fbtAdaptivePlanId` (Garmin Coach). They have a `workoutUuid` but no workout ID. | yes |
+| `get_adaptive_workout(workout_uuid)` | `GET /workout-service/fbt-adaptive/{workoutUuid}` | One Garmin Coach workout with its steps. | yes |
 | `get_workout_count(include_atp=False)` | `GET /workout-service/workouts/count?includeAtp` | | yes |
 | `get_workout_sport_types()` | `GET /workout-service/workouts/sport-types` | | yes |
 | `get_workout_types()` | `GET /workout-service/workout/types` | Source of the ids in `garminconnect.workout`. | yes |
