@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from ..exceptions import GarminConnectConnectionError
 from ._common import (
     VALID_WORKOUT_ORDER_BY,
     _coerce_positive_id,
@@ -10,6 +11,7 @@ from ._common import (
     _validate_non_negative_integer,
     _validate_positive_integer,
     _validate_positive_number,
+    _validate_uuid,
     logger,
 )
 from .base import GarminBase
@@ -362,7 +364,8 @@ class WorkoutsMixin(GarminBase):
 
         Note: Garmin's calendar-service only returns workouts it has
         already committed to the visible calendar. For adaptive/Coach
-        plans, use :meth:`get_scheduled_workouts` together with
+        plans, use :meth:`get_scheduled_adaptive_plan_workouts`, or
+        :meth:`get_scheduled_workouts` together with
         :meth:`get_adaptive_training_plan_by_id`.
         """
         today = self.today()
@@ -423,6 +426,69 @@ class WorkoutsMixin(GarminBase):
         url = f"{self.garmin_connect_workout_service_url}/schedule/workoutScheduleByPeriod"
         logger.debug("Requesting scheduled workouts by period")
         return self.connectapi(url, params={"startDate": start, "endDate": end})
+
+    def get_scheduled_adaptive_plan_workouts(
+        self, start: str, end: str
+    ) -> list[dict[str, Any]]:
+        """Return the adaptive-plan (Garmin Coach) workouts between two dates.
+
+        Garmin Coach workouts have no workout ID, so
+        :meth:`get_scheduled_workouts_by_period` cannot return them. This runs
+        the web app's GraphQL ``workoutScheduleSummariesScalar`` query and
+        keeps the entries that belong to an adaptive plan
+        (``fbtAdaptivePlanId`` is set); other scheduled workouts stay
+        available through :meth:`get_scheduled_workouts_by_period`.
+
+        Each entry carries the ``workoutUuid`` for :meth:`get_adaptive_workout`
+        and has no ``scheduledWorkoutId``, so it cannot be unscheduled with
+        :meth:`unschedule_workout`.
+        """
+        start, end = _validate_date_range(start, end)
+        query = (
+            "query{workoutScheduleSummariesScalar("
+            f'startDate:"{start}", endDate:"{end}")'
+            "}"
+        )
+        logger.debug("Requesting scheduled adaptive plan workouts")
+        response = self.query_garmin_graphql({"query": query})
+        if not isinstance(response, dict):
+            raise GarminConnectConnectionError(
+                "No scheduled adaptive plan workouts data received"
+            )
+        errors = response.get("errors")
+        if errors:
+            raise GarminConnectConnectionError(
+                f"Garmin GraphQL error for scheduled adaptive plan workouts: {errors}"
+            )
+        data = response.get("data")
+        if not isinstance(data, dict):
+            raise GarminConnectConnectionError(
+                "No scheduled adaptive plan workouts data received"
+            )
+        workouts = data.get("workoutScheduleSummariesScalar")
+        if not isinstance(workouts, list):
+            raise GarminConnectConnectionError(
+                "No scheduled adaptive plan workouts data received"
+            )
+        return [
+            workout
+            for workout in workouts
+            if isinstance(workout, dict)
+            and workout.get("fbtAdaptivePlanId") is not None
+        ]
+
+    def get_adaptive_workout(self, workout_uuid: str) -> dict[str, Any]:
+        """Return one adaptive-plan (Garmin Coach) workout with its steps.
+
+        GET /workout-service/fbt-adaptive/{workoutUuid} — the workout behind
+        the ``workoutUuid`` of :meth:`get_scheduled_adaptive_plan_workouts`.
+        Coach workouts have no numeric workout ID, so :meth:`get_workout_by_id`
+        cannot return them.
+        """
+        workout_uuid = _validate_uuid(workout_uuid, "workout_uuid")
+        url = f"{self.garmin_connect_workout_service_url}/fbt-adaptive/{workout_uuid}"
+        logger.debug("Requesting adaptive workout %s", workout_uuid)
+        return self.connectapi(url)
 
     def get_workout_count(self, include_atp: bool = False) -> dict[str, Any]:
         """Return workout counts per sport (``totalCount``, ``runningCount``, ...).

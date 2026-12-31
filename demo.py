@@ -1152,6 +1152,14 @@ menu_categories = {
                 "desc": "Delete a strength benchmark (interactive)",
                 "key": "delete_strength_benchmark",
             },
+            "u": {
+                "desc": "Adaptive plan (Garmin Coach) workouts, next 60 days",
+                "key": "get_scheduled_adaptive_plan_workouts",
+            },
+            "v": {
+                "desc": "Adaptive plan workout by UUID (Garmin Coach, interactive)",
+                "key": "get_adaptive_workout",
+            },
         },
     },
     "c": {
@@ -3899,6 +3907,25 @@ def get_scheduled_workout_by_id_data(api: Garmin) -> None:
         )
     except Exception as e:
         print(f"❌ Error getting scheduled workout by ID: {e}")
+
+
+def get_adaptive_workout_data(api: Garmin) -> None:
+    """Get an adaptive plan (Garmin Coach) workout by UUID."""
+    try:
+        workout_uuid = input("Enter adaptive workout UUID: ").strip()
+
+        if not workout_uuid:
+            print("❌ Workout UUID is required")
+            return
+
+        call_and_display(
+            api.get_adaptive_workout,
+            workout_uuid,
+            method_name="get_adaptive_workout",
+            api_call_desc=f"api.get_adaptive_workout({workout_uuid!r})",
+        )
+    except Exception as e:
+        print(f"❌ Error getting adaptive workout: {e}")
 
 
 def delete_workout_data(api: Garmin) -> None:
@@ -8790,6 +8817,12 @@ def execute_api_call(api: Garmin, key: str) -> None:
                 "get_scheduled_workouts_by_period",
                 lambda: (_today(), (config.today + timedelta(days=60)).isoformat()),
             ),
+            "get_scheduled_adaptive_plan_workouts": _web(
+                api,
+                "get_scheduled_adaptive_plan_workouts",
+                lambda: (_today(), (config.today + timedelta(days=60)).isoformat()),
+            ),
+            "get_adaptive_workout": lambda: get_adaptive_workout_data(api),
             "get_workout_count": _web(api, "get_workout_count"),
             "get_multi_day_activities": _web(api, "get_multi_day_activities"),
             "get_multi_day_activity": lambda: _multi_day_entry(
