@@ -143,6 +143,8 @@ def test_adaptive_plan_workouts_raises_on_graphql_errors(
         None,
         {},
         {"data": None},
+        {"data": [_ADAPTIVE_ROW]},
+        {"data": "nope"},
         {"data": {"workoutScheduleSummariesScalar": None}},
         {"data": {"workoutScheduleSummariesScalar": "nope"}},
     ],
