@@ -458,7 +458,11 @@ class WorkoutsMixin(GarminBase):
             raise GarminConnectConnectionError(
                 f"Garmin GraphQL error for scheduled adaptive plan workouts: {errors}"
             )
-        data = response.get("data") or {}
+        data = response.get("data")
+        if not isinstance(data, dict):
+            raise GarminConnectConnectionError(
+                "No scheduled adaptive plan workouts data received"
+            )
         workouts = data.get("workoutScheduleSummariesScalar")
         if not isinstance(workouts, list):
             raise GarminConnectConnectionError(
