@@ -106,6 +106,36 @@ def test_add_weigh_in_derives_gmt_from_profile_timezone(garmin: Garmin, monkeypa
     assert captured["gmtTimestamp"] == "2026-05-31T19:30:00.000"
 
 
+@pytest.mark.parametrize("cdate", [None, "2026-06-02"])
+def test_hydration_timestamp_with_offset_is_logged_in_profile_timezone(
+    garmin: Garmin, monkeypatch, cdate
+):
+    captured: dict = {}
+
+    def fake_put(kind, url, **kw):
+        captured.update(kw["json"])
+        return _FakeResp(200, {"ok": True})
+
+    monkeypatch.setattr(garmin.client, "put", fake_put)
+    garmin.add_hydration_data(250, timestamp="2026-06-01T20:00:00Z", cdate=cdate)
+    # 20:00 UTC is already 10:00 the next day for this user (UTC+14).
+    assert captured["timestampLocal"] == "2026-06-02T10:00:00.000"
+    assert captured["calendarDate"] == "2026-06-02"
+
+
+def test_hydration_timestamp_without_offset_is_kept(garmin: Garmin, monkeypatch):
+    captured: dict = {}
+
+    def fake_put(kind, url, **kw):
+        captured.update(kw["json"])
+        return _FakeResp(200, {"ok": True})
+
+    monkeypatch.setattr(garmin.client, "put", fake_put)
+    garmin.add_hydration_data(250, timestamp="2026-06-01T20:00:00")
+    assert captured["timestampLocal"] == "2026-06-01T20:00:00.000"
+    assert captured["calendarDate"] == "2026-06-01"
+
+
 def test_logout_clears_timezone(garmin: Garmin, monkeypatch):
     assert garmin.get_user_timezone() == "Pacific/Kiritimati"
     monkeypatch.setattr(garmin.client, "_clear_auth_state", lambda: None)

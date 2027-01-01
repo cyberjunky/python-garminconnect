@@ -433,7 +433,7 @@ class HealthMixin(GarminBase):
     ) -> dict[str, Any]:
         """Log a hydration intake in ml (negative values subtract).  Defaults to current date and current timestamp if left empty
         :param float required - value_in_ml: The number of ml of water you wish to add (positive) or subtract (negative)
-        :param timestamp optional - timestamp: The timestamp of the hydration update, format 'YYYY-MM-DDThh:mm:ss.ms' Defaults to current timestamp
+        :param timestamp optional - timestamp: The timestamp of the hydration update, format 'YYYY-MM-DDThh:mm:ss.ms' Defaults to current timestamp. Local time, unless it has an offset (such as 'Z'): then it is converted to your Garmin timezone.
         :param date optional - cdate: The date of the weigh in, format 'YYYY-MM-DD'. Defaults to current date.
         """
         # Validate inputs
@@ -472,6 +472,8 @@ class HealthMixin(GarminBase):
                     raw_ts = datetime.fromisoformat(timestamp)
                 except ValueError:
                     raw_ts = datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%S")
+                if raw_ts.tzinfo is not None:
+                    raw_ts = raw_ts.astimezone(self._profile_tzinfo())
                 cdate = raw_ts.date().isoformat()
                 timestamp = _fmt_ts(raw_ts)
             except ValueError as e:
@@ -488,6 +490,8 @@ class HealthMixin(GarminBase):
                     raw_ts = datetime.fromisoformat(timestamp)
                 except ValueError:
                     raw_ts = datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%S")
+                if raw_ts.tzinfo is not None:
+                    raw_ts = raw_ts.astimezone(self._profile_tzinfo())
                 ts_date = raw_ts.date().isoformat()
                 if ts_date != cdate:
                     raise ValueError(

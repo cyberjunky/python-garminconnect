@@ -7,6 +7,12 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Fixed
+
+- **Hydration with a UTC timestamp is logged at the right time and day**: `add_hydration_data()` dropped the offset of a `timestamp` such as `2026-06-01T20:00:00Z` and sent 20:00 as the local time, so the drink could also land on the wrong day. A timestamp with an offset is now converted to the timezone of your Garmin profile. One without an offset is still taken as local time. (#NNN)
+
 ## [0.3.24] - 2026-12-31
 
 ### Added
