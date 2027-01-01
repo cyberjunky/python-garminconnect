@@ -338,9 +338,17 @@ class SessionMixin(_ClientState):
 
     def _persist_tokens(self) -> None:
         """Best-effort write of the current tokens to the configured store."""
-        if self._tokenstore_path:
+        target = self._tokenstore_path
+        if isinstance(target, str):
             with contextlib.suppress(Exception):
-                self.dump(self._tokenstore_path)
+                self.dump(target)
+        elif target is not None:
+            try:
+                target.save(self.dumps())
+            except Exception:
+                # The refreshed session is still usable in memory. Backend errors
+                # can include secrets, so never log their text.
+                _LOGGER.warning("Could not save refreshed tokens to the token store")
 
     def _refresh_session(self, *, raise_on_rejection: bool = False) -> None:
         """Refresh auth — DI token refresh or legacy JWT_WEB CAS refresh.

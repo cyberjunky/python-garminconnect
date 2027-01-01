@@ -792,6 +792,39 @@ like a password: the refresh token can provide persistent account access. Avoid
 putting a Garmin password in shell history or a long-lived environment variable;
 prefer `getpass()` or another interactive secret prompt.
 
+**Optional OS credential storage**
+
+Install with `pip install "garminconnect[keyring]"`. Use a separate label for each
+account and independent process. The label is local and does not select a Garmin user.
+
+```python
+from getpass import getpass
+
+from garminconnect import Garmin
+from garminconnect.token_store import KeyringTokenStore
+
+store = KeyringTokenStore("personal")
+# First run only:
+api = Garmin(input("Email: "), getpass("Password: "), prompt_mfa=lambda: input("MFA: "))
+api.login(store)
+
+# Later runs:
+api = Garmin()
+api.login(store)
+# To remove this entry: api.logout(store)
+```
+
+This saves the session, including rotated refresh tokens, in macOS Keychain,
+Windows Credential Manager or Linux Secret Service. The Garmin password is
+never saved in the entry. An explicit store takes precedence over `GARMINTOKENS`.
+No file is created if the OS store is unavailable. Initial storage failures
+propagate to the caller. A failed save during refresh logs a warning and keeps
+the session in memory. You may need to log in again.
+
+For deferred MFA, call `resume_login()` on the same instance to save to the
+selected store. To use a different backend, implement the `TokenStore` protocol
+in `garminconnect.token_store` (`load`, `save` and `delete`).
+
 **Resilient login (multi-strategy + token validation):**
 
 `login()` tries several authentication strategies in order (mobile, SSO widget,

@@ -7,6 +7,14 @@ Numbers in parentheses refer to GitHub issues and pull requests. Releases before
 0.3.10 are described on the [GitHub Releases](https://github.com/cyberjunky/python-garminconnect/releases)
 page.
 
+## [Unreleased]
+
+### Added
+
+- Optional `garminconnect[keyring]` support for storing sessions in macOS
+  Keychain, Windows Credential Manager or Linux Secret Service, plus a
+  `TokenStore` protocol for custom storage.
+
 ## [0.3.24] - 2026-12-31
 
 ### Added

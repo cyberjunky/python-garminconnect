@@ -81,6 +81,7 @@ known_first_party = "garminconnect"
 skip_glob = ["tests/*", "test_data/*"]
 
 [project.optional-dependencies]
+keyring = ["keyring>=25"]
 dev = [
     "ipython",
     "ipdb",
