@@ -51,6 +51,8 @@ DATE_FORMAT_STR = "%Y-%m-%d"
 # the request is sent.
 HOLE_NUMBERS_REGEX = r"^([1-9]|1[0-8])([,-]([1-9]|1[0-8]))*$"
 SPORT_KEY_REGEX = r"^[A-Z_]+$"
+# Exercise keys also carry digits, for example ROWING_1 or STRETCH_90_90.
+EXERCISE_KEY_REGEX = r"^[A-Z0-9_]+$"
 VALID_WEIGHT_UNITS = {"kg", "lbs"}
 # Sort keys accepted by the workout library (workout-service/workouts?orderBy=)
 VALID_WORKOUT_ORDER_BY = frozenset(
@@ -302,6 +304,18 @@ def _validate_sport_key(value: str, param_name: str = "sport") -> str:
     normalized = value.strip().upper()
     if not re.fullmatch(SPORT_KEY_REGEX, normalized):
         raise ValueError(f"{param_name} must contain only letters and underscores")
+    return normalized
+
+
+def _validate_exercise_key(value: str, param_name: str = "exercise_type") -> str:
+    """Validate and normalize an exercise key (letters, digits and underscores)."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{param_name} must be a non-empty string")
+    normalized = value.strip().upper()
+    if not re.fullmatch(EXERCISE_KEY_REGEX, normalized):
+        raise ValueError(
+            f"{param_name} must contain only letters, digits and underscores"
+        )
     return normalized
 
 
