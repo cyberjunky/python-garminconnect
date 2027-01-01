@@ -241,3 +241,29 @@ def test_sleep_write_still_works_without_a_profile_timezone(monkeypatch):
     start = datetime(2026, 1, 14, 14, tzinfo=UTC)
     g.set_sleep_window("2026-01-14", start, start + timedelta(hours=8))
     assert len(sent) == 1
+
+
+def test_writes_recover_when_the_retry_finds_no_profile_timezone(monkeypatch):
+    """After an outage, a profile without a timezone is again not an outage."""
+    g = Garmin()
+    g.display_name = "user-uuid"
+    sent: list = []
+    answers: list = [GarminConnectConnectionError("API Error 429"), {"locale": "en"}]
+
+    def connectapi(path, **kw):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    now = _clock(monkeypatch)
+    monkeypatch.setattr(g.client, "connectapi", connectapi)
+    monkeypatch.setattr(
+        g.client, "put", lambda *a, **k: sent.append(k["json"]) or _FakeResp(200, {})
+    )
+    with pytest.raises(GarminConnectConnectionError, match="nothing was sent"):
+        g.add_hydration_data(250, timestamp="2026-06-01T20:00:00Z")
+    now[0] += 3600
+    g.add_hydration_data(250, timestamp="2026-06-01T20:00:00Z")
+    assert answers == []
+    assert len(sent) == 1

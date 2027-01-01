@@ -976,6 +976,7 @@ class GarminBase:
                 self._time_zone_loaded = True
             return None
         self._time_zone_loaded = True
+        self._time_zone_retry_at = 0.0
         tz = info.get("timeZone") if isinstance(info, dict) else None
         self.time_zone = tz if isinstance(tz, str) and tz else None
         return self.time_zone
