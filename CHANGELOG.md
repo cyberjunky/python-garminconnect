@@ -11,7 +11,7 @@ page.
 
 ### Fixed
 
-- **Hydration with a UTC timestamp is logged at the right time and day**: `add_hydration_data()` dropped the offset of a `timestamp` such as `2026-06-01T20:00:00Z` and sent 20:00 as the local time, so the drink could also land on the wrong day. A timestamp with an offset is now converted to the timezone of your Garmin profile. One without an offset is still taken as local time. (#NNN)
+- **Hydration with a UTC timestamp is logged at the right time and day**: `add_hydration_data()` dropped the offset of a `timestamp` such as `2026-06-01T20:00:00Z` and sent 20:00 as the local time, so the drink could also land on the wrong day. A timestamp with an offset is now converted to the timezone of your Garmin profile. One without an offset is still taken as local time. (#537)
 
 ## [0.3.24] - 2026-12-31
 
