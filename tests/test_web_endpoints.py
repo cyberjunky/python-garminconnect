@@ -1668,6 +1668,14 @@ def test_one_rep_max_accepts_every_key_of_the_exercise_catalog(api):
     assert len(rec.calls) == len(keys)
 
 
+@pytest.mark.parametrize("bad", [0, False, [], 7, ["SQUAT"]])
+def test_one_rep_max_rejects_an_exercise_type_that_is_not_a_string(api, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        g.get_one_rep_max("2026-10-01", bad)
+    assert rec.calls == []
+
+
 @pytest.mark.parametrize("bad", ["", None, 7, ["SQUAT"]])
 def test_one_rep_max_history_needs_an_exercise_type(api, bad):
     g, rec = api

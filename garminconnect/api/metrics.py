@@ -792,10 +792,10 @@ class MetricsMixin(GarminBase):
         """
         cdate = self._date_or_today(cdate)
         base = f"{self.garmin_connect_fitnessstats_service_url}/vbt-stats/one-rep-max"
-        if exercise_type:
-            url = f"{base}/{_validate_exercise_key(exercise_type)}/current/{cdate}"
-        else:
+        if exercise_type is None or exercise_type == "":
             url = f"{base}/current/{cdate}"
+        else:
+            url = f"{base}/{_validate_exercise_key(exercise_type)}/current/{cdate}"
         logger.debug("Requesting one-rep-max estimates")
         return self.connectapi(url)
 
