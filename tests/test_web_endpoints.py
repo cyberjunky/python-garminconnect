@@ -6,6 +6,7 @@ compatibility with Garmin's undocumented API.
 """
 
 from datetime import UTC, date, datetime, timedelta, timezone
+from unittest.mock import ANY
 
 import pytest
 import requests
@@ -17,6 +18,7 @@ from garminconnect import (
     GarminConnectInvalidFileFormatError,
     GarminConnectTooManyRequestsError,
 )
+from garminconnect.exercises import EXERCISES
 
 
 class _Recorder:
@@ -1620,6 +1622,67 @@ def test_sleep_scores_daily_reads_long_ranges_in_pieces(monkeypatch):
         "2026-06-19",
         "2026-06-30",
     ]
+
+
+_ONE_REP_MAX = "/fitnessstats-service/vbt-stats/one-rep-max"
+
+
+def test_one_rep_max_reads_all_exercises_or_one(api):
+    g, rec = api
+    g.get_one_rep_max()
+    assert _last(rec)[1] == f"{_ONE_REP_MAX}/current/2026-10-16"
+    # None and an empty string both mean "all exercises".
+    g.get_one_rep_max("2026-10-01", "")
+    assert _last(rec)[1] == f"{_ONE_REP_MAX}/current/2026-10-01"
+    g.get_one_rep_max("2026-10-01", " bench_press ")
+    assert _last(rec)[1] == f"{_ONE_REP_MAX}/BENCH_PRESS/current/2026-10-01"
+    # Exercise keys can carry digits.
+    g.get_one_rep_max("2026-10-01", "rowing_1")
+    assert _last(rec)[1] == f"{_ONE_REP_MAX}/ROWING_1/current/2026-10-01"
+
+
+def test_one_rep_max_history_sends_the_range(api):
+    g, rec = api
+    g.get_one_rep_max_history("squat", "2026-09-01", "2026-10-16", "monthly")
+    _, path, kw = _last(rec)
+    assert path == f"{_ONE_REP_MAX}/SQUAT/monthly"
+    assert kw["params"] == {"startDate": "2026-09-01", "endDate": "2026-10-16"}
+
+
+@pytest.mark.parametrize("bad", ["bench press", "BENCH/PRESS", "../x", "squat?x=1", " "])
+def test_one_rep_max_rejects_a_bad_exercise_type(api, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        g.get_one_rep_max("2026-10-01", bad)
+    with pytest.raises(ValueError):
+        g.get_one_rep_max_history(bad, "2026-09-01", "2026-10-16")
+    assert rec.calls == []
+
+
+def test_one_rep_max_accepts_every_key_of_the_exercise_catalog(api):
+    g, rec = api
+    keys = {row["category"] for row in EXERCISES}
+    keys |= {row["exercise"] for row in EXERCISES if row["exercise"]}
+    for key in sorted(keys):
+        g.get_one_rep_max("2026-10-01", key)
+        assert _last(rec)[1] == f"{_ONE_REP_MAX}/{key}/current/2026-10-01"
+    assert len(rec.calls) == len(keys)
+
+
+@pytest.mark.parametrize("bad", [0, False, [], 7, ["SQUAT"], ANY])
+def test_one_rep_max_rejects_an_exercise_type_that_is_not_a_string(api, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        g.get_one_rep_max("2026-10-01", bad)
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize("bad", ["", None, 7, ["SQUAT"]])
+def test_one_rep_max_history_needs_an_exercise_type(api, bad):
+    g, rec = api
+    with pytest.raises(ValueError):
+        g.get_one_rep_max_history(bad, "2026-09-01", "2026-10-16")
+    assert rec.calls == []
 
 
 @pytest.fixture

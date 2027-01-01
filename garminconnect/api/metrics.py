@@ -9,6 +9,7 @@ from ._common import (
     _validate_choice,
     _validate_date_format,
     _validate_date_range,
+    _validate_exercise_key,
     _validate_positive_integer,
     _validate_sport_key,
     logger,
@@ -785,13 +786,18 @@ class MetricsMixin(GarminBase):
 
         GET /fitnessstats-service/vbt-stats/one-rep-max/current/{date} for all
         exercises, or .../one-rep-max/{exerciseType}/current/{date} for one.
+        Without ``exercise_type`` (``None`` or an empty string) all exercises
+        are read. Otherwise it may hold letters, digits and underscores only,
+        in any case; anything else raises ``ValueError``.
         """
         cdate = self._date_or_today(cdate)
         base = f"{self.garmin_connect_fitnessstats_service_url}/vbt-stats/one-rep-max"
-        if exercise_type:
-            url = f"{base}/{exercise_type.strip().upper()}/current/{cdate}"
-        else:
+        if exercise_type is None or (
+            isinstance(exercise_type, str) and not exercise_type
+        ):
             url = f"{base}/current/{cdate}"
+        else:
+            url = f"{base}/{_validate_exercise_key(exercise_type)}/current/{cdate}"
         logger.debug("Requesting one-rep-max estimates")
         return self.connectapi(url)
 
@@ -805,15 +811,17 @@ class MetricsMixin(GarminBase):
         """Return one-rep-max history for an exercise (``daily`` or ``monthly``).
 
         GET /fitnessstats-service/vbt-stats/one-rep-max/{exerciseType}/{daily|monthly}
-        ?startDate&endDate.
+        ?startDate&endDate. ``exercise_type`` may hold letters, digits and
+        underscores only, in any case; anything else raises ``ValueError``.
         """
+        exercise_type = _validate_exercise_key(exercise_type)
         start, end = _validate_date_range(start, end)
         aggregation = _validate_choice(
             aggregation, VALID_EXERCISE_STATS_AGGREGATIONS, "aggregation"
         )
         url = (
             f"{self.garmin_connect_fitnessstats_service_url}/vbt-stats/one-rep-max/"
-            f"{exercise_type.strip().upper()}/{aggregation}"
+            f"{exercise_type}/{aggregation}"
         )
         logger.debug("Requesting one-rep-max history")
         return self.connectapi(url, params={"startDate": start, "endDate": end})
