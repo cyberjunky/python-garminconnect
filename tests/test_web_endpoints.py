@@ -6,6 +6,7 @@ compatibility with Garmin's undocumented API.
 """
 
 from datetime import UTC, date, datetime, timedelta, timezone
+from unittest.mock import ANY
 
 import pytest
 import requests
@@ -1668,7 +1669,7 @@ def test_one_rep_max_accepts_every_key_of_the_exercise_catalog(api):
     assert len(rec.calls) == len(keys)
 
 
-@pytest.mark.parametrize("bad", [0, False, [], 7, ["SQUAT"]])
+@pytest.mark.parametrize("bad", [0, False, [], 7, ["SQUAT"], ANY])
 def test_one_rep_max_rejects_an_exercise_type_that_is_not_a_string(api, bad):
     g, rec = api
     with pytest.raises(ValueError):
