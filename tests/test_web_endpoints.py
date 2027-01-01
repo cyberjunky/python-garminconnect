@@ -1630,6 +1630,9 @@ def test_one_rep_max_reads_all_exercises_or_one(api):
     g, rec = api
     g.get_one_rep_max()
     assert _last(rec)[1] == f"{_ONE_REP_MAX}/current/2026-10-16"
+    # None and an empty string both mean "all exercises".
+    g.get_one_rep_max("2026-10-01", "")
+    assert _last(rec)[1] == f"{_ONE_REP_MAX}/current/2026-10-01"
     g.get_one_rep_max("2026-10-01", " bench_press ")
     assert _last(rec)[1] == f"{_ONE_REP_MAX}/BENCH_PRESS/current/2026-10-01"
     # Exercise keys can carry digits.

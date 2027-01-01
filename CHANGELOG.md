@@ -11,7 +11,7 @@ page.
 
 ### Fixed
 
-- **The one-rep-max reads check `exercise_type`**: `get_one_rep_max()` and `get_one_rep_max_history()` put the exercise type into the request path as given, so a value with a space or a slash was sent to a different path, a blank one left the path with an empty part, and a value that is not a string raised `AttributeError`. Both now accept letters, digits and underscores only (in any case, surrounding spaces ignored) and raise `ValueError` for anything else before any request. (#538)
+- **The one-rep-max reads check `exercise_type`**: `get_one_rep_max()` and `get_one_rep_max_history()` put the exercise type into the request path as given, so a value with a space or a slash was sent to a different path, a blank one left the path with an empty part, and a value that is not a string raised `AttributeError`. Both now accept letters, digits and underscores only (in any case, surrounding spaces ignored) and raise `ValueError` for anything else before any request. `get_one_rep_max()` still reads all exercises when `exercise_type` is `None` or an empty string. (#538)
 
 ## [0.3.24] - 2026-12-31
 

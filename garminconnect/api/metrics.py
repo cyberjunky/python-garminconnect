@@ -786,8 +786,9 @@ class MetricsMixin(GarminBase):
 
         GET /fitnessstats-service/vbt-stats/one-rep-max/current/{date} for all
         exercises, or .../one-rep-max/{exerciseType}/current/{date} for one.
-        ``exercise_type`` may hold letters, digits and underscores only, in
-        any case; anything else raises ``ValueError``.
+        Without ``exercise_type`` (``None`` or an empty string) all exercises
+        are read. Otherwise it may hold letters, digits and underscores only,
+        in any case; anything else raises ``ValueError``.
         """
         cdate = self._date_or_today(cdate)
         base = f"{self.garmin_connect_fitnessstats_service_url}/vbt-stats/one-rep-max"
