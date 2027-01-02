@@ -748,7 +748,7 @@ class GarminBase:
             raise GarminConnectConnectionError(f"Login failed: {e}") from e
 
         if store is not None and not tokens_loaded:
-            store.save(self.client.dumps())
+            self.client._save_to_store(store)
         return mfa_status, _legacy_token
 
     def _load_social_profile(self) -> None:
@@ -882,10 +882,6 @@ class GarminBase:
         another process, finish the login; it holds session cookies, so store
         it as securely as a password.
         """
-        # A session restored from another instance must not overwrite this
-        # instance's previous account in a credential store.
-        if not self.client._mfa_pending and client_state:
-            self.client._tokenstore_path = None
         mfa_status, _legacy_token = self._switch_account(
             self.client.resume_login, client_state, mfa_code
         )
@@ -897,7 +893,7 @@ class GarminBase:
         self.password = None
         store = self.client._tokenstore_path
         if store is not None and not isinstance(store, str):
-            store.save(self.client.dumps())
+            self.client._save_to_store(store)
 
         return mfa_status, _legacy_token
 
@@ -1391,7 +1387,12 @@ class GarminBase:
         if tokenstore is None and not isinstance(active, str):
             tokenstore = active
         if tokenstore is not None and not isinstance(tokenstore, str):
-            tokenstore.delete()
+            try:
+                tokenstore.delete()
+            except Exception:
+                # A second logout() must retry this store, even with no credentials.
+                self.client._tokenstore_path = tokenstore
+                raise
             return
         tokenstore = tokenstore or os.getenv("GARMINTOKENS")
         if not tokenstore or _looks_like_json(tokenstore):

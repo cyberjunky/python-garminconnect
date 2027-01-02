@@ -814,12 +814,21 @@ api.login(store)
 # To remove this entry: api.logout(store)
 ```
 
-This saves the session, including rotated refresh tokens, in macOS Keychain,
-Windows Credential Manager or Linux Secret Service. The Garmin password is
-never saved in the entry. An explicit store takes precedence over `GARMINTOKENS`.
+This saves the session, including rotated refresh tokens, in macOS Keychain
+or Linux Secret Service. Windows users can supply a custom `TokenStore`.
+`KeyringTokenStore` rejects Windows before login because a serialized session
+can exceed the size limit for a single Credential Manager entry.
+
+The Garmin password is never saved in the entry. An explicit store takes
+precedence over `GARMINTOKENS`.
 No file is created if the OS store is unavailable. Initial storage failures
 propagate to the caller. A failed save during refresh logs a warning and keeps
 the session in memory. You may need to log in again.
+
+If login succeeds with only a JWT_WEB cookie, the session works in memory.
+The token store requires a DI token, so the client logs a warning and leaves
+the stored entry unchanged. If deletion fails during logout, unlock the
+store and call `logout()` again to retry.
 
 For deferred MFA, call `resume_login()` on the same instance to save to the
 selected store. To use a different backend, implement the `TokenStore` protocol

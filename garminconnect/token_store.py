@@ -22,6 +22,11 @@ class TokenStore(Protocol):
 
 def _native_keyring() -> Any:
     """Select an OS backend explicitly; never use a plaintext fallback."""
+    if sys.platform == "win32":
+        raise RuntimeError(
+            "KeyringTokenStore is unsupported on Windows because Garmin sessions "
+            "can exceed the Credential Manager size limit. Use a custom TokenStore."
+        )
     try:
         import keyring  # noqa: F401
     except ImportError:
@@ -33,10 +38,6 @@ def _native_keyring() -> Any:
         from keyring.backends.macOS import Keyring as MacKeyring
 
         return MacKeyring()
-    if sys.platform == "win32":
-        from keyring.backends.Windows import WinVaultKeyring
-
-        return WinVaultKeyring()
     if sys.platform.startswith("linux"):
         from keyring.backends.SecretService import Keyring as SecretService
 

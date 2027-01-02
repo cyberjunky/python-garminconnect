@@ -12,6 +12,7 @@ from ..exceptions import (
     GarminConnectTooManyRequestsError,
     _LoginInterruptedError,
 )
+from ..token_store import TokenStore
 from ._base import _ClientState
 from .constants import (
     _API_ERROR_STATUS_RE,
@@ -336,6 +337,17 @@ class SessionMixin(_ClientState):
                 self._extract_client_id_from_jwt(access_token) or self.di_client_id
             )
 
+    def _save_to_store(self, store: TokenStore) -> None:
+        """Save a restorable DI session without overwriting it with nulls."""
+        with self._token_lock:
+            if not self.di_token:
+                _LOGGER.warning(
+                    "Session has no DI token and cannot be saved to the token store"
+                )
+                return
+            payload = self.dumps()
+        store.save(payload)
+
     def _persist_tokens(self) -> None:
         """Best-effort write of the current tokens to the configured store."""
         target = self._tokenstore_path
@@ -344,7 +356,7 @@ class SessionMixin(_ClientState):
                 self.dump(target)
         elif target is not None:
             try:
-                target.save(self.dumps())
+                self._save_to_store(target)
             except Exception:
                 # The refreshed session is still usable in memory. Backend errors
                 # can include secrets, so never log their text.

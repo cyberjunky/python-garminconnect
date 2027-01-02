@@ -111,6 +111,7 @@ def test_deferred_mfa_saves_only_after_success(api, backend):
 
 
 def test_no_keyring_dependency(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setitem(sys.modules, "keyring", None)
     with pytest.raises(ImportError, match=r"garminconnect\[keyring\]"):
         KeyringTokenStore("home")
@@ -154,8 +155,23 @@ def test_logout_missing_entry(api, backend):
 def test_restored_mfa_cannot_replace_previous_entry(api, backend):
     api.login(KeyringTokenStore("previous"))
     backend.set_password.reset_mock()
-    with patch.object(api.client, "resume_login", return_value=(None, None)):
-        api.resume_login({"domain": "garmin.com"}, "123456")
+    state = {
+        "domain": "garmin.com",
+        "flow": "ios",
+        "method": "email",
+        "login_params": {},
+        "post_headers": {},
+        "service_url": None,
+        "csrf_token": None,
+        "impersonate": None,
+        "cookies": [],
+    }
+    with (
+        patch.object(api.client, "_complete_mfa"),
+        patch.object(api.client, "_verify_token", return_value=True),
+    ):
+        api.resume_login(state, "123456")
+    api.client._persist_tokens()
     backend.set_password.assert_not_called()
 
 
@@ -165,3 +181,72 @@ def test_inline_login_detaches_previous_keyring(api, backend):
     api.login(json.dumps({"di_token": "unrelated"}))
     api.client._persist_tokens()
     backend.set_password.assert_not_called()
+
+
+def test_invalid_mfa_state_preserves_active_store(api, backend):
+    api.login(KeyringTokenStore("previous"))
+    backend.set_password.reset_mock()
+    with pytest.raises(GarminConnectAuthenticationError, match="same is_cn"):
+        api.resume_login({"domain": "garmin.cn"}, "123456")
+    assert api.client.is_authenticated
+    api.client._persist_tokens()
+    backend.set_password.assert_called_once_with(
+        "garminconnect", "previous", api.client.dumps()
+    )
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_logout_can_retry_locked_store(api, backend, explicit):
+    store = KeyringTokenStore("personal")
+    api.login(store)
+    backend.get_password.return_value = api.client.dumps()
+    backend.delete_password.side_effect = [RuntimeError("locked"), None]
+    with pytest.raises(RuntimeError, match="locked"):
+        api.logout(store if explicit else None)
+    assert not api.client.is_authenticated
+    api.logout()
+    assert backend.delete_password.call_count == 2
+    backend.delete_password.assert_called_with("garminconnect", "personal")
+    assert api.client._tokenstore_path is None
+
+
+def test_windows_rejected_before_login(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    with pytest.raises(RuntimeError, match="unsupported on Windows"):
+        KeyringTokenStore("home")
+
+
+def test_large_session_round_trip(api, backend):
+    api.login(KeyringTokenStore("home"))
+    api.client.di_token = "a" * 3000
+    api.client.di_refresh_token = "b" * 1500
+    api.client._persist_tokens()
+    backend.get_password.return_value = backend.set_password.call_args.args[2]
+    assert KeyringTokenStore("home").load() == api.client.dumps()
+
+
+@pytest.mark.parametrize("stage", ["login", "mfa", "refresh"])
+def test_web_only_session_preserves_store(api, backend, caplog, stage):
+    def web_only(*args, **kwargs):
+        api.client.jwt_web = "private-cookie"
+        api.client.di_token = None
+        api.client.di_refresh_token = None
+        return None, None
+
+    store = KeyringTokenStore("home")
+    if stage == "login":
+        api.client.login.side_effect = web_only
+        api.login(store)
+    else:
+        api.client._tokenstore_path = store
+        if stage == "mfa":
+            api.client._mfa_pending = True
+            with patch.object(api.client, "resume_login", side_effect=web_only):
+                api.resume_login({}, "123456")
+        else:
+            web_only()
+            api.client._persist_tokens()
+    assert api.client.is_authenticated
+    backend.set_password.assert_not_called()
+    assert "no DI token" in caplog.text
+    assert "private-cookie" not in caplog.text

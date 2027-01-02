@@ -12,7 +12,7 @@ page.
 ### Added
 
 - Optional `garminconnect[keyring]` support for storing sessions in macOS
-  Keychain, Windows Credential Manager or Linux Secret Service, plus a
+  Keychain or Linux Secret Service, plus a
   `TokenStore` protocol for custom storage.
 
 ## [0.3.24] - 2026-12-31
