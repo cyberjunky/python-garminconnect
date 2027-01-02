@@ -10,6 +10,8 @@ same state and no mixin has to know which sibling implements a method.
 import threading
 from typing import Any
 
+from ..token_store import TokenStore
+
 
 class _ClientState:
     """Attributes set by ``Client.__init__`` and methods shared between mixins."""
@@ -37,7 +39,7 @@ class _ClientState:
     cs: Any
     _api_session: Any
 
-    _tokenstore_path: str | None
+    _tokenstore_path: str | TokenStore | None
     _token_lock: threading.RLock
     _mfa_pending: bool
     skip_strategies: set[str]
@@ -65,6 +67,9 @@ class _ClientState:
         raise NotImplementedError
 
     # --- implemented by the token-store mixin -------------------------------
+    def dumps(self) -> str:
+        raise NotImplementedError
+
     def dump(self, path: str) -> None:
         raise NotImplementedError
 

@@ -22,6 +22,7 @@ from ..exceptions import (
     GarminConnectTooManyRequestsError,
     _LoginInterruptedError,
 )
+from ..token_store import TokenStore
 from ._common import (
     VALID_CONSENT_FEATURE_TYPES,
     _coerce_positive_id,
@@ -515,8 +516,12 @@ class GarminBase:
         """Download raw bytes from a Connect API path."""
         return self.client.download(path, **kwargs)
 
-    def login(self, /, tokenstore: str | None = None) -> tuple[str | None, Any]:
+    def login(
+        self, /, tokenstore: str | TokenStore | None = None
+    ) -> tuple[str | None, Any]:
         """Log in with saved tokens or credentials and load the user profile.
+
+        Pass a TokenStore instead of a path to persist tokens outside the filesystem.
 
         Returns:
             Tuple[str | None, Any]: ("needs_mfa", client_state) when MFA is
@@ -524,12 +529,26 @@ class GarminBase:
             successful login. client_state is JSON-serializable.
 
         """
-        tokenstore = tokenstore or os.getenv("GARMINTOKENS")
+        if self.client._mfa_pending:
+            raise GarminConnectAuthenticationError(
+                "MFA login already in progress; complete it with resume_login() "
+                "or call logout() first"
+            )
+        store = None
+        if tokenstore is not None and not isinstance(tokenstore, str):
+            store = tokenstore
+            tokenstore = store.load()
+            if tokenstore is not None and not _looks_like_json(tokenstore):
+                raise GarminConnectAuthenticationError("Invalid session in token store")
+        else:
+            tokenstore = tokenstore or os.getenv("GARMINTOKENS")
         if not tokenstore and (not self.username or not self.password):
             # Nothing could replace the current tokens, so the profile of
             # the account that is logged in stays as it is.
             raise GarminConnectAuthenticationError("Username and password are required")
         tokens_before = self._token_state()
+        # A new login must never refresh into a previous account's store.
+        self.client._tokenstore_path = store
 
         try:
             mfa_status = None
@@ -656,8 +675,9 @@ class GarminBase:
                 )
                 self.client._clear_auth_state()
                 self._forget_account()
-                if tokenstore_path is not None:
-                    self.client._tokenstore_path = tokenstore_path
+                self.client._tokenstore_path = (
+                    store if store is not None else tokenstore_path
+                )
                 mfa_status, _legacy_token = self.client.login(
                     username,
                     password,
@@ -667,13 +687,12 @@ class GarminBase:
                     with contextlib.suppress(Exception):
                         self.client.dump(tokenstore_path)
                 self._load_profile_and_settings()
+                tokens_loaded = False
 
             # Successful authentication no longer needs the plaintext password.
             # Keeping it would enlarge the credential exposure window (heap dumps,
             # serialization, debug output) for the lifetime of the object.
             self.password = None
-
-            return mfa_status, _legacy_token
 
         except (
             HTTPError,
@@ -727,6 +746,10 @@ class GarminBase:
                 ) from e
             logger.debug("Login failed: %s", e)
             raise GarminConnectConnectionError(f"Login failed: {e}") from e
+
+        if store is not None and not tokens_loaded:
+            self.client._save_to_store(store)
+        return mfa_status, _legacy_token
 
     def _load_social_profile(self) -> None:
         """Fetch the social profile, populating display name and full name.
@@ -867,6 +890,10 @@ class GarminBase:
         # this point the token is good. Load profile/settings normally and let
         # any failure propagate so callers don't think the login succeeded.
         self._load_profile_and_settings()
+        self.password = None
+        store = self.client._tokenstore_path
+        if store is not None and not isinstance(store, str):
+            self.client._save_to_store(store)
 
         return mfa_status, _legacy_token
 
@@ -1335,7 +1362,7 @@ class GarminBase:
         logger.debug("Declining upload consent version %s", version)
         return self.client.post("connectapi", url, json=payload, api=True)
 
-    def logout(self, tokenstore: str | None = None) -> None:
+    def logout(self, tokenstore: str | TokenStore | None = None) -> None:
         """Clear in-memory auth state and any cached tokens on disk.
 
         Call this after an authentication failure to guarantee the next
@@ -1347,16 +1374,26 @@ class GarminBase:
         already-issued token at Garmin. The token-store directory and any
         unrelated files in it are preserved.
 
-        :param tokenstore: Path to the token directory or JSON file whose
-            ``garmin_tokens.json`` file should be removed. Falls back to the
-            ``GARMINTOKENS`` environment variable. Inline JSON token strings
-            are ignored — nothing to delete.
+        :param tokenstore: TokenStore to clear, or path to a token directory
+            or JSON file. Defaults to the active TokenStore object, otherwise
+            ``GARMINTOKENS``. Inline JSON strings have nothing to delete.
         """
+        active = self.client._tokenstore_path
         self.client._clear_auth_state()
         self.username = None
         self.password = None
         self._forget_account()
 
+        if tokenstore is None and not isinstance(active, str):
+            tokenstore = active
+        if tokenstore is not None and not isinstance(tokenstore, str):
+            try:
+                tokenstore.delete()
+            except Exception:
+                # A second logout() must retry this store, even with no credentials.
+                self.client._tokenstore_path = tokenstore
+                raise
+            return
         tokenstore = tokenstore or os.getenv("GARMINTOKENS")
         if not tokenstore or _looks_like_json(tokenstore):
             return

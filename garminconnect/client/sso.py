@@ -277,6 +277,9 @@ class LoginMixin(_ClientState):
         """
         if not self._mfa_pending and client_state:
             self._restore_mfa_state(client_state)
+            # Only a successfully restored login can belong to a new account.
+            # Detach before completing MFA so it cannot overwrite the old store.
+            self._tokenstore_path = None
         self._complete_mfa(mfa_code)
         if self.verify_login and not self._verify_token():
             self._clear_auth_state()
